@@ -1,4 +1,9 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from pydantic import ValidationError
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+
+from .db.session import get_engine
 
 app = FastAPI(
     title="DocPilot API",
@@ -20,3 +25,14 @@ async def health_check():
         "status": "ok",
         "service": "docpilot-api"
     }
+
+
+@app.get("/health/db")
+def database_health_check():
+    try:
+        with get_engine().connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except (SQLAlchemyError, ValidationError):
+        raise HTTPException(status_code=503, detail="Database unavailable") from None
+
+    return {"status": "ok", "database": "postgresql"}
