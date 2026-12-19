@@ -1,0 +1,165 @@
+from collections.abc import Sequence
+from pathlib import PureWindowsPath
+from uuid import UUID, uuid4
+
+from fastapi import HTTPException, UploadFile
+from sqlalchemy import insert, select, update
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.models import Document, DocumentChunk, KnowledgeBase
+from app.schemas.document import DocumentResponse
+from app.services.document_storage import remove_documents, store_document
+from app.services.pdf_processing import PdfError, extract_pages, page_chunks
+
+
+MAX_FILE_BYTES = 10 * 1024 * 1024
+
+
+def _require_base(db: Session, owner_id: UUID, base_id: UUID, *, lock: bool = False):
+    statement = select(KnowledgeBase.id).where(
+        KnowledgeBase.id == base_id, KnowledgeBase.owner_id == owner_id
+    )
+    if lock:
+        statement = statement.with_for_update(read=True)
+    if db.scalar(statement) is None:
+        raise HTTPException(404, "Knowledge base not found")
+
+
+def get_document(
+    db: Session, owner_id: UUID, base_id: UUID, document_id: UUID, *, lock: bool = False
+) -> Document:
+    statement = (
+        select(Document)
+        .join(KnowledgeBase)
+        .where(
+            KnowledgeBase.owner_id == owner_id,
+            Document.knowledge_base_id == base_id,
+            Document.id == document_id,
+        )
+    )
+    if lock:
+        statement = statement.with_for_update(of=Document)
+    document = db.scalar(statement)
+    if document is None:
+        raise HTTPException(404, "Document not found")
+    return document
+
+
+_MIME = {
+    "pdf": {"application/pdf"},
+    "docx": {"application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/zip"},
+    "txt": {"text/plain"},
+    "md": {"text/plain", "text/markdown", "text/x-markdown"},
+    "markdown": {"text/plain", "text/markdown", "text/x-markdown"},
+}
+
+
+def _read_document(upload: UploadFile) -> tuple[str, str, bytes]:
+    name = (upload.filename or "").strip()
+    if not name or len(name) > 255 or PureWindowsPath(name).name != name or not name.isprintable():
+        raise HTTPException(422, "Invalid filename")
+    kind = PureWindowsPath(name).suffix.lower().lstrip(".")
+    mime = (upload.content_type or "").split(";", 1)[0].strip().lower()
+    if kind not in _MIME or mime not in _MIME[kind] | {"application/octet-stream", ""}:
+        raise HTTPException(415, "Expected a PDF, DOCX, TXT or Markdown file")
+    data = upload.file.read(MAX_FILE_BYTES + 1)
+    if len(data) > MAX_FILE_BYTES:
+        raise HTTPException(413, "Document exceeds the 10 MiB limit")
+    if not data:
+        raise HTTPException(422, "Empty document")
+    if kind == "pdf":
+        if not data.startswith(b"%PDF-"):
+            raise HTTPException(415, "Missing PDF signature")
+        if b"%%EOF" not in data[-1024:]:
+            raise HTTPException(422, "Incomplete PDF")
+    elif kind == "docx":
+        if not data.startswith(b"PK\x03\x04"):
+            raise HTTPException(415, "Expected a DOCX package")
+    elif data.startswith((b"%PDF-", b"PK\x03\x04", b"\xd0\xcf\x11\xe0")) or (
+        b"\x00" in data and not data.startswith((b"\xff\xfe", b"\xfe\xff"))
+    ):
+        raise HTTPException(415, "Expected a text file")
+    return name, kind, data
+
+
+def upload_document(
+    db: Session, owner_id: UUID, base_id: UUID, upload: UploadFile
+) -> DocumentResponse:
+    _require_base(db, owner_id, base_id, lock=True)
+    name, kind, data = _read_document(upload)
+    document_id = uuid4()
+    document = Document(
+        id=document_id, knowledge_base_id=base_id, filename=name, size_bytes=len(data)
+    )
+    # Publish processing status before parsing, releasing the database connection.
+    with store_document(document_id, kind, data):
+        db.add(document)
+        db.commit()
+
+    try:
+        pages = extract_pages(data) if kind == "pdf" else extract_pages(data, kind)
+    except PdfError as exc:
+        document = get_document(db, owner_id, base_id, document_id, lock=True)
+        document.status = "failed"
+        document.error_message = str(exc)
+        db.commit()
+        raise HTTPException(422, {"document_id": str(document_id), "error": str(exc)}) from exc
+
+    try:
+        # A concurrent delete may have removed the document while the worker ran.
+        document = get_document(db, owner_id, base_id, document_id, lock=True)
+        chunks = [
+            {"document_id": document_id, "chunk_index": index, "page_number": page, "content": text}
+            for index, (page, text) in enumerate(page_chunks(pages))
+        ]
+        db.execute(insert(DocumentChunk), chunks)
+        document.page_count = len(pages)
+        document.chunk_count = len(chunks)
+        document.status = "ready"
+        db.flush()
+        result = DocumentResponse.model_validate(document)
+        db.commit()
+        return result
+    except SQLAlchemyError:
+        db.rollback()
+        db.execute(
+            update(Document)
+            .where(Document.id == document_id, Document.status == "processing")
+            .values(status="failed", error_message="Could not save extracted text.")
+        )
+        db.commit()
+        raise HTTPException(503, "Could not save extracted text") from None
+
+
+def list_documents(
+    db: Session, owner_id: UUID, base_id: UUID, offset: int, limit: int
+) -> Sequence[Document]:
+    _require_base(db, owner_id, base_id)
+    return db.scalars(
+        select(Document)
+        .where(Document.knowledge_base_id == base_id)
+        .order_by(Document.created_at.desc(), Document.id.desc())
+        .offset(offset)
+        .limit(limit)
+    ).all()
+
+
+def list_chunks(
+    db: Session, owner_id: UUID, base_id: UUID, document_id: UUID, offset: int, limit: int
+) -> Sequence[DocumentChunk]:
+    get_document(db, owner_id, base_id, document_id)
+    return db.scalars(
+        select(DocumentChunk)
+        .where(DocumentChunk.document_id == document_id)
+        .order_by(DocumentChunk.chunk_index)
+        .offset(offset)
+        .limit(limit)
+    ).all()
+
+
+def delete_document(db: Session, owner_id: UUID, base_id: UUID, document_id: UUID) -> None:
+    document = get_document(db, owner_id, base_id, document_id, lock=True)
+    with remove_documents([(document.id, document.filename)]):
+        db.delete(document)
+        db.commit()

@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="825" viewBox="0 0 1500 825" role="img" aria-labelledby="title desc">
+<title id="title">DocPilot · 从浏览器到本地模型</title>
+<desc id="desc">Caddy 转发前端请求，Next.js 网关调用 FastAPI，后端访问数据库、文档卷与两个 llama.cpp 模型服务。</desc>
+<style>text{font-family:'Segoe UI','Microsoft YaHei','PingFang SC','Noto Sans CJK SC',sans-serif}.code{font-family:Consolas,'Liberation Mono',monospace}</style>
+<defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0 1 7 4.5 0 8" fill="none" stroke="#55998b" stroke-width="1.4"/></marker></defs>
+<rect x="1" y="1" width="1498" height="823" rx="24" fill="#f3f7f4" stroke="#f3f7f4" stroke-width="1.5"/>
+<g transform="translate(50 33)"><path d="M2 12 38 3 14 23Z" fill="#19ac96"/><path d="M14 23 38 3 17 36Z" fill="#085e56"/><path d="M18 24 38 3 29 34Z" fill="#10877a"/></g>
+<text x="99" y="62" font-size="28" font-weight="700" fill="#133532" text-anchor="start">DocPilot</text>
+<text x="1445" y="58" font-size="19" font-weight="700" fill="#097668" text-anchor="end" class="code">01   /   SYSTEM ARCHITECTURE</text>
+<text x="52" y="124" font-size="38" font-weight="700" fill="#133532" text-anchor="start">从浏览器到本地模型</text>
+<rect x="52" y="179" width="310" height="180" rx="17" fill="#fff" stroke="#d5e2dd" stroke-width="1.5"/>
+<text x="74" y="215" font-size="17" font-weight="700" fill="#097668" text-anchor="start" class="code">CLIENT</text>
+<text x="74" y="264" font-size="27" font-weight="700" fill="#133532" text-anchor="start">浏览器</text>
+<text x="74" y="303" font-size="19" font-weight="400" fill="#516d6c" text-anchor="start">桌面与移动端</text>
+<text x="74" y="333" font-size="19" font-weight="400" fill="#516d6c" text-anchor="start">同源请求 · SSE 增量显示</text>
+<rect x="414" y="179" width="310" height="180" rx="17" fill="#d9f6ea" stroke="#d9f6ea" stroke-width="1.5"/>
+<text x="436" y="215" font-size="17" font-weight="700" fill="#097668" text-anchor="start" class="code">EDGE   /   :443</text>
+<text x="436" y="264" font-size="27" font-weight="700" fill="#133532" text-anchor="start">Caddy</text>
+<text x="436" y="303" font-size="19" font-weight="400" fill="#516d6c" text-anchor="start">本机 HTTPS 入口</text>
+<text x="436" y="333" font-size="19" font-weight="400" fill="#516d6c" text-anchor="start">127.0.0.1:8448 → 443</text>
+<rect x="776" y="179" width="310" height="180" rx="17" fill="#fff" stroke="#d5e2dd" stroke-width="1.5"/>
+<text x="798" y="215" font-size="17" font-weight="700" fill="#097668" text-anchor="start" class="code">WEB   /   :3000</text>
+<text x="798" y="264" font-size="27" font-weight="700" fill="#133532" text-anchor="start">Next.js</text>
+<text x="798" y="303" font-size="19" font-weight="400" fill="#516d6c" text-anchor="start">/gateway 读取会话 Cookie</text>
+<text x="798" y="333" font-size="19" font-weight="400" fill="#516d6c" text-anchor="start">转发 Bearer 令牌</text>
+<rect x="1138" y="179" width="310" height="180" rx="17" fill="#103e39" stroke="#103e39" stroke-width="1.5"/>
+<text x="1160" y="215" font-size="17" font-weight="700" fill="#d9f6ea" text-anchor="start" class="code">API   /   :8001</text>
+<text x="1160" y="264" font-size="27" font-weight="700" fill="#fff" text-anchor="start">FastAPI</text>
+<text x="1160" y="303" font-size="19" font-weight="400" fill="#d9f6ea" text-anchor="start">身份校验 · 所有权检查</text>
+<text x="1160" y="333" font-size="19" font-weight="400" fill="#d9f6ea" text-anchor="start">文档处理 · 检索与引用核对</text>
+<path d="M364 269 H408" fill="none" stroke="#55998b" stroke-linejoin="round" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M726 269 H770" fill="none" stroke="#55998b" stroke-linejoin="round" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M1088 269 H1132" fill="none" stroke="#55998b" stroke-linejoin="round" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M1293 360 V427 H207" fill="none" stroke="#55998b" stroke-linejoin="round" stroke-width="2.5"/>
+<path d="M207 427 V493" fill="none" stroke="#55998b" stroke-linejoin="round" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M569 427 V493" fill="none" stroke="#55998b" stroke-linejoin="round" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M931 427 V493" fill="none" stroke="#55998b" stroke-linejoin="round" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M1293 427 V493" fill="none" stroke="#55998b" stroke-linejoin="round" stroke-width="2.5" marker-end="url(#arrow)"/>
+<text x="52" y="404" font-size="18" font-weight="600" fill="#097668" text-anchor="start">API 使用的独立网络与存储</text>
+<rect x="52" y="500" width="310" height="180" rx="17" fill="#dceaf8" stroke="#dceaf8" stroke-width="1.5"/>
+<text x="74" y="536" font-size="17" font-weight="700" fill="#097668" text-anchor="start" class="code">DATABASE</text>
+<text x="74" y="585" font-size="27" font-weight="700" fill="#133532" text-anchor="start">PostgreSQL 17</text>
+<text x="74" y="624" font-size="19" font-weight="400" fill="#516d6c" text-anchor="start">pgvector 余弦距离</text>
+<text x="74" y="654" font-size="19" font-weight="400" fill="#516d6c" text-anchor="start">业务数据 · 向量 · 引用快照</text>
+<rect x="414" y="500" width="310" height="180" rx="17" fill="#fff" stroke="#d5e2dd" stroke-width="1.5"/>
+<text x="436" y="536" font-size="17" font-weight="700" fill="#097668" text-anchor="start" class="code">DOCUMENTS</text>
+<text x="436" y="585" font-size="27" font-weight="700" fill="#133532" text-anchor="start">PDF 文件卷</text>
+<text x="436" y="624" font-size="19" font-weight="400" fill="#516d6c" text-anchor="start">按文档 UUID 存原件</text>
+<text x="436" y="654" font-size="19" font-weight="400" fill="#516d6c" text-anchor="start">解析后按页切分</text>
+<rect x="776" y="500" width="310" height="180" rx="17" fill="#fff" stroke="#d5e2dd" stroke-width="1.5"/>
+<text x="798" y="536" font-size="17" font-weight="700" fill="#097668" text-anchor="start" class="code">EMBED   /   :8080</text>
+<text x="798" y="585" font-size="27" font-weight="700" fill="#133532" text-anchor="start">Qwen3 Embedding</text>
+<text x="798" y="624" font-size="19" font-weight="400" fill="#516d6c" text-anchor="start">0.6B · 1,024 维向量</text>
+<text x="798" y="654" font-size="19" font-weight="400" fill="#516d6c" text-anchor="start">文档与问题共用模型</text>
+<rect x="1138" y="500" width="310" height="180" rx="17" fill="#d9f6ea" stroke="#d9f6ea" stroke-width="1.5"/>
+<text x="1160" y="536" font-size="17" font-weight="700" fill="#097668" text-anchor="start" class="code">LLM   /   :8080</text>
+<text x="1160" y="585" font-size="27" font-weight="700" fill="#133532" text-anchor="start">Qwen3</text>
+<text x="1160" y="624" font-size="19" font-weight="400" fill="#516d6c" text-anchor="start">0.6B · 本地推理</text>
+<text x="1160" y="654" font-size="19" font-weight="400" fill="#516d6c" text-anchor="start">生成答案与候选原文摘录</text>
+<rect x="52" y="725" width="1396" height="1" rx="0" fill="#d5e2dd" stroke="#d5e2dd" stroke-width="1.5"/>
+<text x="52" y="776" font-size="21" font-weight="700" fill="#097668" text-anchor="start">启动顺序</text>
+<text x="172" y="776" font-size="20" font-weight="500" fill="#133532" text-anchor="start">初始化独立凭证   →   PostgreSQL 就绪   →   Alembic 迁移   →   API 等待两个模型就绪   →   Web 与 HTTPS 入口</text>
+</svg>

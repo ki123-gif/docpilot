@@ -1,0 +1,8 @@
+# Apply only on the designated public host after DNS and firewall setup.
+services:
+  edge:
+    environment:
+      SITE_ADDRESS: "${PUBLIC_DOMAIN:?Set PUBLIC_DOMAIN to the DNS name of the deployment}"
+    ports: !override
+      - "80:80"
+      - "443:443"

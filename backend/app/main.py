@@ -3,19 +3,27 @@ from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from app.api.v1.auth import router as auth_router
+from app.api.v1.conversations import router as conversations_router
+from app.api.v1.documents import router as documents_router
+from app.api.v1.knowledge_bases import router as knowledge_bases_router
+from app.api.v1.overview import router as overview_router
+from app.api.v1.rag import router as rag_router
 
+from .core.request_logging import RequestLogging
 from .db.session import get_engine
 
 app = FastAPI(
     title="DocPilot API",
     description="AI Knowledge Base Platform",
     version="0.1.0",
-    
 )
-app.include_router(
-    auth_router,
-    prefix="/api/v1"
-)
+app.add_middleware(RequestLogging)
+app.include_router(auth_router, prefix="/api/v1")
+app.include_router(overview_router, prefix="/api/v1")
+app.include_router(knowledge_bases_router, prefix="/api/v1")
+app.include_router(documents_router, prefix="/api/v1")
+app.include_router(rag_router, prefix="/api/v1")
+app.include_router(conversations_router, prefix="/api/v1")
 
 
 
@@ -42,4 +50,4 @@ def database_health_check():
     except (SQLAlchemyError, ValidationError):
         raise HTTPException(status_code=503, detail="Database unavailable") from None
 
-    return {"status": "ok", "database": "postgresql"}
+    return {"status": "ok", "database": "postgresql", "connection": "connected"}

@@ -3,6 +3,7 @@
 /frontend/.next/
 /frontend/out/
 /frontend/build/
+/frontend/public/pdf-assets/
 
 # Python
 /backend/.venv/
@@ -11,6 +12,9 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
+
+# Private PDF uploads
+/backend/storage/
 
 # Environment variables
 .env
@@ -24,5 +28,15 @@ __pycache__/
 .DS_Store
 Thumbs.db
 
+/deploy/backups/
+/deploy/local/
+/deploy/e2e/node_modules/
+/deploy/*.private
+*.dump
+*.key
+*.pem
+
 # Logs
 *.log
+*.gguf
+*.safetensors

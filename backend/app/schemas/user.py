@@ -21,6 +21,12 @@ class UserCreate(BaseModel):
     )
 
 
+class ProfileUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    display_name: str = Field(min_length=1, max_length=100, pattern=r"^[^\x00\r\n]+$")
+
+
 class UserResponse(BaseModel):
     """用户注册成功后的响应数据"""
 

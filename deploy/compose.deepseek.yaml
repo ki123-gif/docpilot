@@ -1,0 +1,16 @@
+# Explicit opt-in. Only API can read the key and use the outbound network.
+services:
+  api:
+    networks: [deepseek_out]
+    environment:
+      LLM_PROVIDER: deepseek
+      DEEPSEEK_MODEL: ${DOCPILOT_DEEPSEEK_MODEL:-deepseek-flash}
+    secrets:
+      - deepseek_api_key
+
+networks:
+  deepseek_out: {}
+
+secrets:
+  deepseek_api_key:
+    environment: DOCPILOT_DEEPSEEK_KEY

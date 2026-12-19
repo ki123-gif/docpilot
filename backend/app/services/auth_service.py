@@ -1,4 +1,7 @@
-
+from app.core.security import (
+    verify_password,
+    DUMMY_PASSWORD_HASH,
+)
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -52,5 +55,32 @@ def register_user(
 
     # 5. 获取数据库生成的字段
     db.refresh(user)
+
+    return user
+
+def authenticate_user(
+    db: Session,
+    email: str,
+    password: str,
+) -> User | None:
+
+    email = email.strip().lower()
+
+    user = db.scalar(
+        select(User).where(User.email == email)
+    )
+
+    if user is None:
+        verify_password(password, DUMMY_PASSWORD_HASH)
+        return None
+
+    if not verify_password(
+        password,
+        user.hashed_password,
+    ):
+        return None
+
+    if not user.is_active:
+        return None
 
     return user

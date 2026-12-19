@@ -1,0 +1,102 @@
+.thread-browser {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.dialog-body .thread-browser { max-height: 63dvh; }
+.thread-filter {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  margin: 0 1px 12px;
+  color: var(--muted);
+  background: white;
+  font-size: 13px;
+}
+.thread-filter:focus-within { border-color: var(--teal); }
+.thread-filter input {
+  flex: 1;
+  color: var(--ink);
+  padding: 10px 0;
+  outline: none;
+}
+.thread-filter input::-webkit-search-cancel-button { display: none; }
+.thread-filter button { display: flex; padding: 5px; }
+.thread .pin, .thread .icon[aria-expanded="true"] { color: var(--teal); }
+.thread-options, .message-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+  color: var(--muted);
+}
+.thread-options {
+  padding: 4px;
+  margin: 0 1px 8px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.thread-options button, .message-tools button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 31px;
+  border-radius: 7px;
+}
+.thread-options button {
+  flex: 1 0 auto;
+  font-size: 12px;
+  padding: 2px 4px;
+}
+.message-tools { margin-top: 6px; }
+.message-tools button { width: 31px; }
+.message-tools svg { width: 15px; height: 15px; }
+.thread-options button:hover, .message-tools button:hover, .message-tools button[aria-pressed="true"] {
+  color: var(--deep);
+  background: var(--mint);
+}
+.thread-options .delete:hover { color: var(--red); background: #ffeee9; }
+.bubble.user:has(.message-tools) {
+  background: none;
+  padding: 0;
+}
+.user:has(.message-tools) .answer-text {
+  padding: 11px 17px;
+  border-radius: 16px 16px 4px 16px;
+  background: #e6f5ef;
+  width: fit-content;
+  max-width: 100%;
+  margin-left: auto;
+}
+.user .message-tools { justify-content: flex-end; margin-top: 2px; }
+.message-tools small { color: var(--teal); }
+.message-tools small:empty { display: none; }
+.search-hit .answer-text {
+  outline: 2px solid #e6bc66;
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+.replay-form p {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.replay-form .replay-scope {
+  border-radius: 8px;
+  color: var(--deep);
+  background: var(--mint);
+  padding: 9px 12px;
+}
+@media (pointer: coarse) {
+  .message-tools button { width: 39px; height: 39px; }
+  .thread-options button { min-height: 40px; }
+  .thread-filter input { font-size: 16px; }
+}

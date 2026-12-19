@@ -1,0 +1,192 @@
+name: docpilot-stack
+x-common: &common
+  logging:
+    driver: local
+    options:
+      max-size: 10m
+      max-file: "3"
+  security_opt: ["no-new-privileges:true"]
+
+x-backend: &backend
+  <<: *common
+  image: docpilot-stack-api:local
+  pull_policy: never
+  networks: [data]
+
+x-env: &env
+  POSTGRES_DB: docpilot
+  POSTGRES_USER: docpilot_app
+  POSTGRES_HOST: db
+  POSTGRES_PORT: "5432"
+  SQLALCHEMY_ECHO: "false"
+  JWT_ACCESS_TOKEN_EXPIRE_MINUTES: "${TOKEN_MINUTES:-30}"
+  DOCUMENT_STORAGE_DIR: /data/documents
+  EMBEDDING_BASE_URL: http://embed:8080/v1
+  LLM_BASE_URL: http://llm:8080/v1
+
+x-model: &model
+  <<: *common
+  image: ghcr.io/ggml-org/llama.cpp:server
+  restart: unless-stopped
+  networks: [inference]
+  volumes:
+    - type: bind
+      source: ${MODEL_DIR:-../backend/storage/models}
+      target: /models
+      read_only: true
+      bind:
+        create_host_path: false
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+    interval: 10s
+    timeout: 5s
+    retries: 8
+    start_period: 90s
+    start_interval: 3s
+
+services:
+  keys:
+    <<: *common
+    image: python:3.14-slim
+    network_mode: none
+    volumes:
+      - ./init_keys.py:/init_keys.py:ro
+      - admin-key:/run/admin-key
+      - db-key:/run/db-key
+      - jwt-key:/run/jwt-key
+    command: ["python", "-B", "/init_keys.py"]
+
+  db:
+    <<: *common
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    networks: [data]
+    depends_on:
+      keys:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_DB: docpilot
+      POSTGRES_USER: docpilot_admin
+      POSTGRES_PASSWORD_FILE: /run/admin-key/postgres_password
+    volumes:
+      - admin-key:/run/admin-key:ro
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "docpilot_admin", "-d", "docpilot"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 30s
+      start_interval: 2s
+
+  migrate:
+    <<: *backend
+    group_add: ["999"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: *env
+      POSTGRES_USER: docpilot_admin
+    volumes:
+      - admin-key:/run/db-key:ro
+      - db-key:/run/app-key:ro
+      - jwt-key:/run/jwt-key:ro
+      - ./migrate.py:/srv/backend/migrate.py:ro
+    command: ["python", "migrate.py"]
+
+  embed:
+    <<: *model
+    command: >-
+      --model /models/Qwen3-Embedding-0.6B-Q8_0.gguf --alias Qwen3-Embedding-0.6B
+      --host 0.0.0.0 --port 8080 --no-ui --parallel 1 --threads 4 --no-warmup
+      --log-disable --embedding --pooling last --ctx-size 4096 --batch-size 4096 --ubatch-size 4096
+  llm:
+    <<: *model
+    command: >-
+      --model /models/Qwen3-0.6B-Q8_0.gguf --alias Qwen3-0.6B
+      --host 0.0.0.0 --port 8080 --no-ui --parallel 1 --threads 4 --no-warmup
+      --log-disable --ctx-size 8192 --reasoning off
+
+  api:
+    <<: *backend
+    build:
+      context: ../backend
+      args:
+        PYTHON_INDEX: ${PYTHON_INDEX:-https://pypi.org/simple}
+    restart: unless-stopped
+    networks: [data, inference, web]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      embed:
+        condition: service_healthy
+      llm:
+        condition: service_healthy
+    environment: *env
+    volumes:
+      - db-key:/run/db-key:ro
+      - jwt-key:/run/jwt-key:ro
+      - documents:/data/documents
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8001/health/db', timeout=4).close()"]
+      interval: 30s
+      timeout: 6s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+
+  web:
+    <<: *common
+    image: docpilot-stack-web:local
+    pull_policy: never
+    build: ../frontend
+    restart: unless-stopped
+    networks: [web]
+    environment:
+      DOCPILOT_HTTPS: "1"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+
+  edge:
+    <<: *common
+    image: caddy:2-alpine
+    restart: unless-stopped
+    networks: [web, edge]
+    depends_on:
+      web:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${HTTPS_PORT:-8448}:443"
+    environment:
+      SITE_ADDRESS: localhost
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - caddy-config:/config
+
+networks:
+  edge: {}
+  data:
+    internal: true
+  inference:
+    internal: true
+  web:
+    internal: true
+
+volumes:
+  postgres: {}
+  documents: {}
+  admin-key: {}
+  db-key: {}
+  jwt-key: {}
+  certificates: {}
+  caddy-config: {}

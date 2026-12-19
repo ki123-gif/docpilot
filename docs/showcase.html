@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>DocPilot · 从一份 PDF 到可核对的回答</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#123734;--green:#08796d;--line:#dbe6e2;--gray:#526c6b}
+body{background:#f8faf8;color:var(--ink);margin:0;font:16px/1.75 "Segoe UI","Microsoft YaHei","PingFang SC",sans-serif}
+a{color:var(--green);text-decoration-thickness:1px;text-underline-offset:4px}
+main,header,footer{width:min(1200px,90%);margin:auto}
+header,footer,.row,nav,.brand{display:flex;align-items:center;gap:24px;justify-content:space-between}
+header,footer{padding:23px 0;font-size:14px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--line)}
+nav a,.brand{text-decoration:none;color:var(--ink)}
+nav a:hover{color:var(--green);text-decoration:underline}
+.brand{font-size:23px;font-weight:750;letter-spacing:-.7px;gap:7px}
+section{padding:65px 0 60px;border-bottom:1px solid var(--line)}
+h1,h2,p,figure{margin:0}
+h1{font-size:clamp(32px,4.1vw,56px);letter-spacing:-.04em;line-height:1.35}
+h2{font-size:clamp(26px,3vw,40px);line-height:1.38;letter-spacing:-.02em;margin:10px 0 18px}
+h1 span,small{color:var(--green)}
+small{display:block;font-weight:700;font-size:13px;letter-spacing:.12em;margin-bottom:15px}
+p,figcaption,footer{color:var(--gray)}
+p{max-width:46em;font-size:17px}
+.lead{padding:13px 0 30px}
+video,figure img,.diagram{width:100%;display:block;border-radius:14px;box-shadow:0 0 0 1px var(--line)}
+video{background:#133734;box-shadow:0 14px 45px #12373416}
+.row{padding-top:22px;font-size:15px;flex-wrap:wrap;gap:8px 24px}
+.row span{display:flex;gap:22px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;margin-top:28px}
+figcaption{font-size:15px;margin-top:12px}
+figure img:hover,.diagram:hover{box-shadow:0 0 0 2px #55aa97}
+.evidence{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,28%);gap:7%;align-items:center}
+blockquote{padding:18px 26px;margin:26px 0;background:#e4f4ee;border-left:4px solid var(--green);font-size:clamp(19px,2.3vw,30px);font-weight:600}
+blockquote cite{display:block;margin-top:8px;color:var(--green);font-size:15px;font-weight:400;font-style:normal}
+.diagram{margin-top:28px}
+@media(max-width:745px){h1 span{display:block}header,nav{gap:15px}nav{font-size:13px}section{padding:38px 0}.grid,.evidence{grid-template-columns:minmax(0,1fr);gap:25px}.mobile{width:min(88%,300px);margin:auto}p{font-size:16px}footer{gap:9px}.row span{gap:16px}.lead{padding-bottom:21px}}
+</style>
+</head>
+<body>
+<header id="top">
+<a class="brand" href="#top">
+<svg aria-hidden="true" viewBox="0 0 40 40" width="35" height="35"><path d="M2 12 38 3 14 23Z" fill="#19ac96"/><path d="M14 23 38 3 17 36Z" fill="#085e56"/><path d="M18 24 38 3 29 34Z" fill="#10877a"/></svg>DocPilot</a>
+<nav><a href="#film">操作实录</a><a href="#quote">核对原文</a><a href="#design">技术设计</a></nav>
+</header>
+<main>
+<section id="film">
+<small>本地文档问答　/　01:02</small>
+<h1>从一份 PDF 到<span>可核对的回答</span></h1>
+<p class="lead">试用期员工可以借书多久？上传两页借阅手册，看系统如何检索、回答，再把读者带回原文。</p>
+<video controls preload="auto" playsinline width="1600" style="aspect-ratio:16/9" poster="demo/poster.png" aria-label="DocPilot 中文操作实录" src="demo/docpilot.mp4"></video>
+<div class="row"><span>Chrome 实录 · 中文合成旁白与字幕</span><span><a href="demo/docpilot.mp4">打开视频</a><a href="demo/docpilot.zh-CN.srt" download>字幕文件</a><a href="demo/borrowing-guide.pdf">查看示例 PDF</a></span></div>
+</section>
+<section id="quote" class="evidence">
+<div>
+<small>01　/　回答的依据</small>
+<h2>这 28 天出自哪里？</h2>
+<p>在视频 00:42 左右展开引用，可以看到文件名、原件页码和逐字摘录。点击下方页码即可独立核对。</p>
+<blockquote>试用期员工的借阅期限为 28 天。<cite><a href="demo/borrowing-guide.pdf#page=2">《借阅手册》 · 第 2 页</a></cite></blockquote>
+<p>后端核对模型给出的摘录，从本次检索结果中取出页码和文件名。缺少足够依据时，系统会提示用户并返回空引用列表。</p>
+<div class="row"><a href="screenshots/chat.png">查看桌面端回答</a><a href="screenshots/chat-mobile.png">查看移动端回答</a></div>
+</div>
+<figure class="mobile"><a href="screenshots/chat-mobile.png"><img src="screenshots/chat-mobile.png" alt="手机上展开的第二页引用" width="390" style="aspect-ratio:390/844"></a></figure>
+</section>
+<section>
+<small>02　/　桌面与移动端</small>
+<h2>从上传文件到找回历史对话</h2>
+<div class="grid">
+<figure><a href="screenshots/library.png"><img src="screenshots/library.png" alt="为员工手册建立独立知识库"></a><figcaption>为员工手册建立独立知识库</figcaption></figure>
+<figure><a href="screenshots/documents.png"><img src="screenshots/documents.png" alt="查看文档状态，按需更新向量索引"></a><figcaption>查看文档状态，按需更新向量索引</figcaption></figure>
+<figure><a href="screenshots/chunks.png"><img src="screenshots/chunks.png" alt="检查按页提取的文本片段"></a><figcaption>检查按页提取的文本片段</figcaption></figure>
+<figure><a href="screenshots/dashboard.png"><img src="screenshots/dashboard.png" alt="从工作台重新打开文档与对话"></a><figcaption>从工作台重新打开文档与对话</figcaption></figure>
+</div>
+<div class="row"><a href="screenshots/login.png">登录界面</a><a href="screenshots/dashboard-mobile.png">移动端工作台</a></div>
+</section>
+<section id="design">
+<small>03　/　系统设计</small>
+<h2>本机如何完成一次检索和回答</h2>
+<p>Next.js 转发同源请求，FastAPI 校验资源归属，pgvector 在当前知识库内检索。两个本地模型分别完成向量编码和答案生成。</p>
+<a href="architecture.svg"><img class="diagram" src="architecture.svg" alt="服务架构、端口和持久化存储"></a>
+<a href="er.svg"><img class="diagram" src="er.svg" alt="六张业务表的字段和外键"></a>
+<div class="row"><span>本地验收 · 53 项 pytest 通过 · 28 个 API 操作通过</span><a href="openapi.json" download>OpenAPI 3.1 接口定义</a></div>
+</section>
+</main>
+<footer><span>DocPilot　/　离线演示材料 · 示例账号及文档仅供演示</span><a href="#top">返回顶部 ↑</a></footer>
+</body>
+</html>

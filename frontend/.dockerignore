@@ -1,0 +1,15 @@
+**
+!package.json
+!package-lock.json
+!tsconfig.json
+!next.config.ts
+!app/
+!app/**
+!public/
+!public/**
+public/pdf-assets/
+!scripts/
+!scripts/pdf-assets.mjs
+**/.env*
+**/*.pem
+**/*.key
