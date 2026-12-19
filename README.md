@@ -61,6 +61,12 @@
 | 如何调用 API | [接口、SSE 和错误处理](docs/api.md) · [OpenAPI 3.1](docs/openapi.json) |
 | 哪些行为经过测试 | [本地验收记录与复验命令](docs/verification.md) |
 
+## 持续集成
+
+[查看 GitHub Actions](https://github.com/ki123-gif/docpilot/actions/workflows/ci.yml) · [本机复验步骤](docs/verification.md#持续集成与本机复验)
+
+提交到 `main` 或更新拉取请求时，自动检查前端、空库迁移、离线后端测试和生产镜像构建。只需 Docker 和安装好开发依赖的 Python 环境，即可用 `python deploy/test_backend.py` 在临时库中复验后端。
+
 ## 在本机复现问答
 
 需要 Docker Desktop 的 Linux 容器、支持 `!override` 的 Docker Compose、Python 3.11+ 和两份 GGUF 权重。先按[部署说明](deploy/README.md)准备文件并核对摘要。模型、用户数据和凭证均不随仓库分发。

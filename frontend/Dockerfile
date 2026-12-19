@@ -2,6 +2,7 @@ FROM node:24-bookworm-slim AS build
 WORKDIR /srv/web
 ENV NEXT_TELEMETRY_DISABLED=1 DOCPILOT_STANDALONE=1 API_BASE_URL=http://api:8001
 COPY package.json package-lock.json ./
+ARG NPM_CONFIG_REPLACE_REGISTRY_HOST=npmjs
 RUN npm ci --no-audit --no-fund
 COPY next.config.ts tsconfig.json ./
 COPY scripts/pdf-assets.mjs ./scripts/

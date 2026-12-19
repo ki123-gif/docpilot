@@ -79,6 +79,39 @@
 - 使用临时文件模拟首条请求暂停并返回 415，点击停止后确认只有一次上传请求，后续文件已跳过。另一次同时选择 3 个有效文件和 1 个不支持的文件，逐项显示结果，筛选和排序均通过。登录、文档和问答流程复测覆盖 1370、768 和 390 像素宽度。
 - 通过 8448 主站的默认 TLS 校验。独立 Edge 会话使用模拟数据测试输入撤销、回到最新消息、同页快速切换和 360 像素宽度的导航与筛选。未提交主站写请求。
 
+## 持续集成与本机复验
+
+[DocPilot CI](../.github/workflows/ci.yml) 在推送到 `main`、打开或更新拉取请求时运行，也可以在 [Actions](https://github.com/ki123-gif/docpilot/actions/workflows/ci.yml) 手动触发。三个任务并行执行，权限为只读，不发布镜像，不连接本机主站。
+
+| 任务 | 检查内容 |
+| --- | --- |
+| frontend | Node 24 安装锁定依赖，生成 Next.js 路由类型，执行 TypeScript 和 ESLint |
+| backend | Python 3.14 检查依赖，启动临时 PostgreSQL 17 + pgvector，执行全部迁移和离线 pytest |
+| images | 检查 Git 跟踪路径和两个配置模板，验证 Compose 配置，构建 API 和 Web 生产镜像 |
+
+在仓库根目录使用 PowerShell。需要已安装开发依赖的 Python 环境、Docker Linux 容器和 Node 24。后端脚本将源文件复制到临时目录，随机生成测试密码，只绑定回环地址的临时端口，完成后停止并移除测试容器。无需准备开发数据库、模型权重或 DeepSeek 密钥。
+
+```powershell
+$python = ".\backend\.venv\Scripts\python.exe"
+& $python -B deploy/check_repo.py
+& $python -m pip check
+& $python -B deploy/test_backend.py
+Push-Location frontend
+npm ci --no-audit --no-fund
+npm run typecheck
+npm run lint -- app scripts --max-warnings=0
+Pop-Location
+docker compose -p docpilot-ci --env-file deploy/stack.env.example -f deploy/compose.yaml config --quiet
+docker build -t docpilot-api:ci backend
+docker build -t docpilot-web:ci frontend
+```
+
+提交前先暂存准备发布的文件，再运行 `check_repo.py`。脚本检查 Git 索引中的文件名和模板赋值，只报告文件路径和行号。它不会扫描历史提交、图片或任意源码中的密钥。真实模型测试、浏览器回归和恢复演练仍需单独执行。
+
+## 2026-12-19 · 主导航伸缩
+
+隔离 Chrome 测试验证了 234px 拖到 300px、收起后刷新保持 76px、展开恢复 300px、方向键调宽和双击复位。390px 宽度保留手机抽屉。主站单独替换 Web 后，四个 HTTPS 检查均为 200，前端资源包含调宽逻辑和样式。
+
 ## 复验顺序
 
 在仓库根目录使用 PowerShell。前两条独立验收命令需要已构建的镜像。浏览器回归另需 Chrome、Node.js、Playwright Core 和 ReportLab，依赖安装见[运维说明](../deploy/README.md)。
