@@ -41,7 +41,13 @@ export type Source = {
   chunk_id: string;
   document_id: string;
 };
+export type Entry = {
+  id: string; knowledge_base_id: string; body: string; updated_at: string; version: number;
+  message_id: string | null; question: string | null; conversation_id: string | null;
+  document_id: string | null; filename: string | null; page: number | null; quote: string | null;
+};
 export type Message = {
+  bookmark_id: string | null;
   conversation_id: string;
   feedback: "helpful" | "unhelpful" | null;
   mode: ChatMode | null;
@@ -54,6 +60,9 @@ export type Message = {
   answered: boolean | null;
 };
 export type Overview = {
+  bookmarks: number;
+  notes: number;
+  daily_questions: number[];
   base_count: number;
   document_count: number;
   conversation_count: number;
@@ -79,6 +88,7 @@ export class ApiError extends Error {
   }
 }
 function errorText(code: number, path: string, detail?: unknown) {
+  if (detail === "Selection does not match source") return "选文与本页提取的文字不一致，请缩短选文再试。";
   if (detail === "Generation model changed") return "回答模型已更换，请刷新页面后再发送。";
   if (detail === "DeepSeek account balance is insufficient") return "DeepSeek 账户余额不足，请检查 API 余额。";
   if (detail === "DeepSeek rejected the API key" || detail === "DeepSeek API key is missing or invalid")

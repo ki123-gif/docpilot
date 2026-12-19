@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Check, Copy, Pencil, RefreshCw, ThumbsDown, ThumbsUp } from "lucide-react";
+import { Bookmark, Check, Copy, Pencil, RefreshCw, ThumbsDown, ThumbsUp } from "lucide-react";
 import { api, problem, scopeName, scopeFiles, type Scope, type ChatMode, type Doc, type Message } from "../lib/api";
 import { Modal, Notice } from "../ui/common";
 
@@ -9,6 +9,7 @@ export function MessageTools({ path, message, replay, busy }: {
   replay?: () => void;
   busy: boolean;
 }) {
+  const [bookmark, setBookmark] = useState(message.bookmark_id);
   const [feedback, rate] = useState(message.feedback);
   const [saving, save] = useState(false);
   const [copied, mark] = useState(false);
@@ -28,6 +29,23 @@ export function MessageTools({ path, message, replay, busy }: {
       mark(true);
     } catch {
       setError("无法写入剪贴板，请选中文字后手动复制。");
+    }
+  }
+  async function toggleBookmark() {
+    save(true);
+    setError("");
+    try {
+      if (bookmark) {
+        await api("/notebook/" + bookmark, "DELETE");
+        setBookmark(null);
+      } else {
+        const saved = await api<{ id: string }>("/notebook", "POST", { message_id: message.id });
+        setBookmark(saved.id);
+      }
+    } catch (err) {
+      setError(problem(err));
+    } finally {
+      save(false);
     }
   }
   async function vote(value: Message["feedback"]) {
@@ -53,6 +71,11 @@ export function MessageTools({ path, message, replay, busy }: {
         </button>
         {replay && <button disabled={busy} title={again} aria-label={again} onClick={replay}>
           {user ? <Pencil /> : <RefreshCw />}
+        </button>}
+        {!user && <button aria-label={bookmark ? "取消收藏" : "收藏回答"}
+          title={bookmark ? "取消收藏" : "收藏回答"} aria-pressed={!!bookmark}
+          disabled={busy || saving} onClick={toggleBookmark}>
+          <Bookmark fill={bookmark ? "currentColor" : "none"} />
         </button>}
         {!user && ([["helpful", "有帮助", ThumbsUp], ["unhelpful", "没帮助", ThumbsDown]] as const)
           .map(([value, label, Icon]) => (

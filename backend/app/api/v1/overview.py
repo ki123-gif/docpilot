@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -5,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.db.session import get_db
-from app.models import Conversation, Document, KnowledgeBase, User
+from app.models import Conversation, Document, KnowledgeBase, Message, SavedItem, User
 from app.schemas.conversation import ConversationResponse
 from app.schemas.document import DocumentResponse
 
@@ -14,6 +16,9 @@ router = APIRouter(tags=["Workspace"])
 
 
 class Overview(BaseModel):
+    bookmarks: int
+    notes: int
+    daily_questions: list[int]
     base_count: int
     document_count: int
     conversation_count: int
@@ -34,7 +39,18 @@ def overview(user: User = Depends(get_current_user), db: Session = Depends(get_d
             select(func.count(Conversation.id)).where(conversations).scalar_subquery(),
         )
     ).one()
+    # Bucket the last seven calendar days in China Standard Time.
+    today = datetime.now(timezone(timedelta(hours=8))).replace(hour=0, minute=0, second=0, microsecond=0)
+    start = today - timedelta(days=6)
+    day = func.date(func.timezone("Asia/Shanghai", Message.created_at))
+    activity = dict(db.execute(select(day, func.count(Message.id)).join(Conversation)
+                    .where(conversations, Message.role == "user", Message.created_at >= start)
+                    .group_by(day)).all())
+    total, bookmarks = db.execute(select(func.count(SavedItem.id), func.count(SavedItem.message_id))
+                                  .where(SavedItem.knowledge_base_id.in_(owned))).one()
     return Overview(
+        bookmarks=bookmarks, notes=total - bookmarks,
+        daily_questions=[activity.get((start + timedelta(days=i)).date(), 0) for i in range(7)],
         base_count=counts[0],
         document_count=counts[1],
         conversation_count=counts[2],

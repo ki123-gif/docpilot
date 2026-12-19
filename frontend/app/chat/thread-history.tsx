@@ -117,7 +117,7 @@ export function ThreadHistory({ path, threads, active, open }: {
         </Modal>
       )}
       {deleting && (
-        <Confirm title="删除对话？" description={`将永久删除「${deleting.title}」中的所有消息和引用。`}
+        <Confirm title="删除对话？" description={`将永久删除「${deleting.title}」中的所有消息、引用和收藏。`}
           close={() => remove(undefined)} remove={async () => {
             await api(path + "/" + deleting.id, "DELETE");
             refresh();

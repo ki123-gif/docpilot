@@ -282,7 +282,7 @@ function Files({ id, selected }: { id: string; selected: string | null }) {
       {removing && (
         <Confirm
           title="删除文档？"
-          description={`将删除「${removing.filename}」及其索引，已保存的对话仍会保留原文引用。`}
+          description={`将删除「${removing.filename}」及其索引，历史对话和笔记仍会保留已摘录的原文。`}
           close={() => remove(undefined)}
           remove={async () => {
             await api(path + "/" + removing.id, "DELETE");

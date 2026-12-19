@@ -5,7 +5,9 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import select
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session, aliased, with_expression
+
+from app.models.saved_item import SavedItem
 
 from app.models import Conversation, Document, DocumentChunk, KnowledgeBase, Message
 from app.schemas.conversation import (
@@ -138,6 +140,8 @@ def list_messages(
     get_conversation(db, owner_id, base_id, conversation_id)
     return db.scalars(
         select(Message)
+        .outerjoin(SavedItem, SavedItem.message_id == Message.id)
+        .options(with_expression(Message.bookmark_id, SavedItem.id))
         .where(Message.conversation_id == conversation_id)
         .order_by(Message.position)
         .offset(offset)

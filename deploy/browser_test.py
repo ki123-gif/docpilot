@@ -57,7 +57,7 @@ def browser_test(scratch, health, backup, restore_test):
                         browser.wait(timeout=30)
         state = restore_test(dest)
         expected = {"users": 1, "knowledge_bases": 1, "documents": 4, "conversations": 2,
-                    "messages": 8, "document_chunks": 5, "vectors": 5}
+                    "messages": 8, "saved_items": 2, "document_chunks": 5, "vectors": 5}
         if not all(state[k] == v for k, v in expected.items()):
             raise RuntimeError("Unexpected E2E database state")
         print("E2E and populated backup/restore passed")

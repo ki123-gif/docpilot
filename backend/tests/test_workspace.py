@@ -21,7 +21,7 @@ def test_workspace_counts_recent_items_and_isolation(client, owner, other):
     headers = owner[1]
     path = "/api/v1/knowledge-bases"
     empty = client.get(endpoint, headers=headers).json()
-    assert empty == dict(base_count=0, document_count=0, conversation_count=0,
+    assert empty == dict(notes=0, bookmarks=0, daily_questions=[0] * 7, base_count=0, document_count=0, conversation_count=0,
                          recent_documents=[], recent_conversations=[])
     paths = [
         path + "/" + client.post(path, headers=headers, json={"name": title}).json()["id"]

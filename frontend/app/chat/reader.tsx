@@ -6,13 +6,14 @@ import { api, kb, problem, isPdf, unitOf, type Doc, type Digest, type Synthesis 
 import { Busy, Modal, Notice } from "../ui/common";
 import PDFReader, { type Location } from "./pdf-reader";
 import Markdown from "./markdown";
+import { SelectionBar } from "./selection-bar";
 import TextReader from "./text-reader";
 
 export type Reading = { id: string; at?: Location };
 
-export default function Reader({ selected, docs, current, digest, error, generation, busy, change, close, ask, back }: {
+export default function Reader({ selected, docs, current, digest, error, generation, busy, draft, change, close, ask, back }: {
   selected: Doc; docs: Doc[]; current: Reading; digest?: Digest; error?: string; generation: string;
-  busy: boolean; change: (next: Reading) => void; close: () => void;
+  draft: string; busy: boolean; change: (next: Reading) => void; close: () => void;
   ask: (question: string) => void; back: () => void;
 }) {
   const [ai, update] = useState<Synthesis>();
@@ -120,6 +121,8 @@ export default function Reader({ selected, docs, current, digest, error, generat
           </section>
         </div>
       )}
+      {current.at && <SelectionBar key={current.at.page} doc={selected} page={current.at.page}
+        draft={draft} busy={busy} ask={ask} />}
       {confirm && (
         <Modal title="使用 DeepSeek 生成摘要？" close={() => prompt(false)}>
           <p>将下方「全文要点」中的 {digest?.points.length} 条原文摘录发送给 DeepSeek，用于生成摘要和推荐问题。短文档可能包含全部正文，按 API 用量计费。</p>

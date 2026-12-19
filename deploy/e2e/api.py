@@ -99,6 +99,12 @@ def verify(sample):
     assert call("GET", thread)["message_count"] == 4
     assert len(call("GET", messages)) == 4
     assert call("GET", v1 + "/overview")["conversation_count"] == 1
+    book = v1 + "/notebook"
+    favorite = call("POST", book, 201, json={"message_id": turn["answer"]["id"]})
+    note = call("POST", book, 201, json={"knowledge_base_id": base.split("/")[-1], "body": "复验笔记"})
+    call("PATCH", book + "/" + note["id"], 204, json={"version": 1, "body": "已更新"})
+    assert len(call("GET", book)) == 2
+    call("DELETE", book + "/" + favorite["id"], 204)
     print("PASS: synchronous turn, SSE follow-up, four stored messages")
     alternate = ("修订版.md", "# 图书借阅\n试用期员工的借阅期限为 35 天。".encode(), "text/markdown")
     second = call("POST", docs, 201, files={"file": alternate})
@@ -115,6 +121,8 @@ def verify(sample):
     call("DELETE", extra, 204)
     print("PASS: PDF and Markdown comparison, scope and missing file protection")
     register()
+    assert call("GET", book) == []
+    call("DELETE", book + "/" + note["id"], 404)
     assert call("GET", bases) == []
     for item in (base, doc, doc + "/overview", doc + "/pdf", thread, messages):
         call("GET", item, 404)

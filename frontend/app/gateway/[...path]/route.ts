@@ -16,7 +16,7 @@ async function gateway(request: NextRequest, context: Context) {
     return new Response(null, { status: 403 });
   if (
     !path.every((p) => /^[a-z0-9-]+$/.test(p)) ||
-    !["auth", "overview", "knowledge-bases"].includes(path[0])
+    !["auth", "overview", "knowledge-bases", "notebook"].includes(path[0])
   )
     return new Response(null, { status: 404 });
   const options = {

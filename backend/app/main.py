@@ -6,6 +6,7 @@ from app.api.v1.auth import router as auth_router
 from app.api.v1.conversations import router as conversations_router
 from app.api.v1.documents import router as documents_router
 from app.api.v1.knowledge_bases import router as knowledge_bases_router
+from app.api.v1.notebook import router as notebook_router
 from app.api.v1.overview import router as overview_router
 from app.api.v1.rag import router as rag_router
 
@@ -19,6 +20,7 @@ app = FastAPI(
 )
 app.add_middleware(RequestLogging)
 app.include_router(auth_router, prefix="/api/v1")
+app.include_router(notebook_router, prefix="/api/v1")
 app.include_router(overview_router, prefix="/api/v1")
 app.include_router(knowledge_bases_router, prefix="/api/v1")
 app.include_router(documents_router, prefix="/api/v1")

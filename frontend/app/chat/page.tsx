@@ -38,6 +38,7 @@ import {
   type Digest,
   type Thread,
   type Doc,
+  type Entry,
   type Message,
   type Source,
   type Base,
@@ -57,18 +58,26 @@ function Chat() {
     libraries: { data, error, reload },
   } = useSession();
   const query = useSearchParams();
+  const key = query.get("entry");
+  const entry = useData<Entry[]>(key && /^[a-f0-9-]{36}$/.test(key) ? "/notebook?item=" + key : null);
+  if (entry.error) return <Notice error={entry.error} retry={entry.reload} />;
+  if (entry.loading) return <Busy />;
   if (error) return <Notice error={error} retry={reload} />;
   if (!data) return <Busy />;
   const base = data.find((b) => b.id === query.get("base")) || data[0];
   if (!base) return <NoBase />;
   const requested = query.get("thread") || "";
   const thread = /^[a-f0-9-]{36}$/.test(requested) ? requested : "";
-  return <Room key={base.id} base={base} list={data} thread={thread} initial={query.get("doc")} />;
+  const item = entry.data?.[0];
+  const doc = query.get("doc");
+  const at = item?.document_id === doc && item?.page && item.quote
+    ? { page: item.page, quote: item.quote } : undefined;
+  return <Room key={base.id} base={base} list={data} thread={thread} initial={doc ? { id: doc, at } : null} />;
 }
 
-function Room({ base, list, thread, initial }: { base: Base; list: Base[]; thread: string; initial: string | null }) {
+function Room({ base, list, thread, initial }: { base: Base; list: Base[]; thread: string; initial: Reading | null }) {
   const generation = useSession().user.generation ?? "local";
-  const [reading, read] = useState<Reading | null>(initial ? { id: initial } : null);
+  const [reading, read] = useState<Reading | null>(initial);
   const [panel, expand] = useState(true);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -89,6 +98,7 @@ function Room({ base, list, thread, initial }: { base: Base; list: Base[]; threa
   const overview = useData<Digest>(featured ? kb(base.id) + "/documents/" + featured.id + "/overview" : null);
   function setDocument(next: Reading | null) {
     const current = new URL(window.location.href);
+    current.searchParams.delete("entry");
     if (next) current.searchParams.set("doc", next.id);
     else current.searchParams.delete("doc");
     if (window.location.href !== current.href) window.history.replaceState(null, "", current);
@@ -121,7 +131,7 @@ function Room({ base, list, thread, initial }: { base: Base; list: Base[]; threa
     <div className={"chat-grid" + (selected ? " reading" + (panel ? " expanded" : "") : "")}>
       {selected && reading && (
         <Reader key={selected.id} selected={selected} docs={ready} current={reading}
-          digest={overview.data} error={overview.error} generation={generation} busy={sending}
+          digest={overview.data} error={overview.error} generation={generation} busy={sending} draft={text}
           change={showReader} close={() => setDocument(null)} ask={choose} back={() => expand(false)} />
       )}
       <aside className="history">
@@ -227,6 +237,7 @@ function Dialogue({
 }) {
   const path = kb(base.id) + "/conversations";
   const generation = useSession().user.generation ?? "local";
+  const targetMessage = useSearchParams().get("message");
   const chat = mode === "chat";
   const model = generation === "local" ? "本地模型"
     : generation === "deepseek-v4-pro" ? "DeepSeek V4 Pro" : "DeepSeek Flash";
@@ -297,9 +308,9 @@ function Dialogue({
     }
   }, [messages.length, answer, question]);
   useEffect(() => {
-    if (!search || !history.data) return;
+    if ((!targetMessage && !search) || !history.data) return;
     log.current?.querySelector(".search-hit")?.scrollIntoView({ block: "center" });
-  }, [search, history.data]);
+  }, [search, history.data, targetMessage]);
   function replay(original: Message, edit: boolean) {
     const originalMode = original.mode ?? mode;
     setRetry({
@@ -450,7 +461,7 @@ function Dialogue({
               })}
               docs={docs}
               ungrounded={m.answered === true && !m.citations.length}
-              hit={!!search && m.content.toLowerCase().includes(search.term.toLowerCase())}
+              hit={m.id === targetMessage || (!!search && m.content.toLowerCase().includes(search.term.toLowerCase()))}
               tools={<MessageTools path={path} message={m} busy={!!question}
                 replay={original?.role === "user" ? () => replay(original, m.role === "user") : undefined} />}
             />;

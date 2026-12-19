@@ -7,6 +7,7 @@ import {
   LibraryBig,
   Files,
   MessagesSquare,
+  NotebookPen,
   Settings2,
   LogOut,
   Menu,
@@ -38,6 +39,7 @@ const links = [
   { name: "知识库", url: "/library", Icon: LibraryBig },
   { name: "文档管理", url: "/documents", Icon: Files },
   { name: "智能问答", url: "/chat", Icon: MessagesSquare },
+  { name: "收藏与笔记", url: "/notebook", Icon: NotebookPen },
   { name: "个人设置", url: "/settings", Icon: Settings2 },
 ];
 export default function Workspace({ children }: { children: ReactNode }) {

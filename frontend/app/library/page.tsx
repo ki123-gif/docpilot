@@ -135,7 +135,7 @@ function Library() {
       {deleting && (
         <Confirm
           title="删除知识库？"
-          description={`「${deleting.name}」中的所有文档、对话和历史引用将一起删除，且无法恢复。`}
+          description={`「${deleting.name}」中的所有文档、对话、历史引用、收藏和笔记将一起删除，且无法恢复。`}
           close={() => remove(undefined)}
           remove={async () => {
             await api(kb(deleting.id), "DELETE");

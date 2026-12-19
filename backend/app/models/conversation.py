@@ -3,7 +3,7 @@ from datetime import datetime
 
 from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, query_expression
 
 from app.db.base import Base
 
@@ -55,6 +55,7 @@ class Message(Base):
     position: Mapped[int]
     role: Mapped[str] = mapped_column(String(16))
     content: Mapped[str] = mapped_column(Text)
+    bookmark_id: Mapped[uuid.UUID | None] = query_expression()
     feedback: Mapped[str | None] = mapped_column(String(12))
     mode: Mapped[str | None] = mapped_column(String(8))
     document_id: Mapped[uuid.UUID | None] = mapped_column()

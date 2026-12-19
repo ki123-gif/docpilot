@@ -1,4 +1,5 @@
 "use client";
+import { Activity } from "./ui/activity";
 import Link from "next/link";
 import { Plus, ArrowUpRight, ArrowRight, LibraryBig, Files, MessagesSquare } from "lucide-react";
 import { Protected, useSession } from "./ui/workspace";
@@ -58,6 +59,7 @@ function Dashboard() {
           </Link>
         ))}
       </div>
+      <Activity data={data} />
       <div className="recents">
         <section className="panel">
           <header>

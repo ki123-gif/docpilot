@@ -80,6 +80,7 @@ class MessageResponse(BaseModel):
     role: Literal["user", "assistant"]
     content: str
     answered: bool | None
+    bookmark_id: UUID | None = None
     feedback: Literal["helpful", "unhelpful"] | None
     mode: Literal["auto", "chat"] | None
     document_id: UUID | None

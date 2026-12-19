@@ -2,7 +2,7 @@
 
 [返回首页](../README.md) · [OpenAPI 3.1 定义](openapi.json) · [逐接口验收脚本](../deploy/e2e/api.py)
 
-当前 FastAPI 应用声明了 **23 条路径、33 个操作**。下表使用后端路径。开发模式可打开 [Swagger UI](http://127.0.0.1:8001/docs)。独立 Docker 部署仅发布 HTTPS 入口，API 在容器内监听 8001。
+当前 FastAPI 应用声明了 **25 条路径、37 个操作**。下表使用后端路径。开发模式可打开 [Swagger UI](http://127.0.0.1:8001/docs)。独立 Docker 部署仅发布 HTTPS 入口，API 在容器内监听 8001。
 
 ## 先选调用方式
 
@@ -52,7 +52,18 @@ C = K/conversations/{conversation_id}
 | `POST /api/v1/auth/login` | 200 | 表单 `username`、`password`，返回 `access_token` 和 `token_type` |
 | `GET /api/v1/auth/me` | 200 | 读取当前用户 |
 | `PATCH /api/v1/auth/me` | 200 | `{"display_name":"林知远"}`，1–100 字符 |
-| `GET /api/v1/overview` | 200 | 用户的知识库、文档和对话计数，最近文档和对话各至多 5 条 |
+| `GET /api/v1/overview` | 200 | 用户的知识库、文档和对话计数，最近文档和对话各至多 5 条。另含 `bookmarks`、`notes`、`daily_questions`（北京时间从六天前到今天的提问数） |
+
+### 收藏与笔记
+
+| 方法与路径 | 成功 | 用途或请求 |
+| --- | --- | --- |
+| `GET /api/v1/notebook` | 200 | 按更新时间倒序，默认 50 条，支持 `offset`、`limit` 和单条过滤 `item` |
+| `POST /api/v1/notebook` | 201 | 收藏传 `message_id`，重复收藏返回相同的 `id`。笔记传 `knowledge_base_id`、`body` 和可选的 `source` |
+| `PATCH /api/v1/notebook/{id}` | 204 | 仅笔记。传入 `body` 和读取时的 `version`，版本过期返回 409 |
+| `DELETE /api/v1/notebook/{id}` | 204 | 移除收藏或笔记，原对话和文档不变 |
+
+`source` 必须包含同库的 `document_id`、从 1 起算的 `page` 和 `quote`。非 PDF 使用段号。无法对应原文时返回 422。消息列表的 `bookmark_id` 可用于取消收藏。其他账号访问单条资源会得到空列表或 404。
 
 ### 知识库与文档
 

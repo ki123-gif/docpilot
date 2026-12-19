@@ -51,6 +51,12 @@ def connection(monkeypatch, tmp_path):
                 "CREATE TEMP TABLE messages (LIKE public.messages INCLUDING ALL, "
                 "FOREIGN KEY (conversation_id) REFERENCES pg_temp.conversations(id) ON DELETE CASCADE)"
             )
+            conn.exec_driver_sql(
+                "CREATE TEMP TABLE saved_items (LIKE public.saved_items INCLUDING ALL, "
+                "FOREIGN KEY (knowledge_base_id) REFERENCES pg_temp.knowledge_bases(id) ON DELETE CASCADE, "
+                "FOREIGN KEY (message_id) REFERENCES pg_temp.messages(id) ON DELETE CASCADE, "
+                "FOREIGN KEY (document_id) REFERENCES pg_temp.documents(id) ON DELETE SET NULL)"
+            )
             # Expose the pgvector type and operators after isolating all application tables.
             conn.exec_driver_sql("SET search_path TO pg_temp, public")
             conn.commit()

@@ -98,7 +98,12 @@ def health(run, port, folder=None):
 
 
 def snapshot(run):
-    items = [f"'{t}', (SELECT count(*) FROM {t})" for t in TABLES]
+    # Older backups predate the notebook. Preserve their manifest shape until migration.
+    has_notebook = run("exec", "-T", "db", "psql", *DB, "-XAt", "-c",
+                       "SELECT to_regclass('public.saved_items') IS NOT NULL",
+                       stdout=sp.PIPE).stdout.strip() == b"t"
+    tables = TABLES + (("saved_items",) if has_notebook else ())
+    items = [f"'{t}', (SELECT count(*) FROM {t})" for t in tables]
     items.extend([
         "'revision', (SELECT version_num FROM alembic_version)",
         "'vectors', (SELECT count(*) FROM document_chunks WHERE embedding IS NOT NULL)",

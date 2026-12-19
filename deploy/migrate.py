@@ -24,5 +24,5 @@ with get_engine().begin() as conn:
     conn.exec_driver_sql("GRANT USAGE ON SCHEMA public TO docpilot_app")
     conn.exec_driver_sql(
         "GRANT SELECT, INSERT, UPDATE, DELETE ON users, knowledge_bases, documents, "
-        "document_chunks, conversations, messages TO docpilot_app"
+        "document_chunks, conversations, messages, saved_items TO docpilot_app"
     )
