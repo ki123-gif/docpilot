@@ -120,6 +120,5 @@ def synthesize(knowledge_base_id: UUID, document_id: UUID, user: CurrentUser, db
     db.commit()
     result = model_client.synthesize([p.text for p in digest.points])
     service.get_document(db, owner, knowledge_base_id, document_id)
-    if len(result.questions) < 3:
-        result.questions = digest.questions
+    result.questions = reading_service.supported_questions(result.questions, digest)
     return result

@@ -3,14 +3,15 @@ from time import monotonic
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import Integer, case, cast, false, func, literal, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.models import Document, DocumentChunk, KnowledgeBase
 from app.schemas.rag import Answer, IndexProgress, Question, Source
-from app.services import model_client
+from app.services import model_client, reading_service
 from app.services.knowledge_base_service import get_knowledge_base
+from app.services.lexical import SPACING, analyze
 
 
 # Bound synchronous work per request. A successful batch survives retries.
@@ -76,6 +77,49 @@ def index_chunks(db: Session, owner_id: UUID, base_id: UUID,
     return IndexProgress(indexed=indexed, remaining=remaining)
 
 
+def _ranked_chunks(scope, query_vector, question: str, balanced: bool):
+    """Rank the whole authorized scope before the limit, including weak vector hits."""
+    query = analyze(question)
+    distance = DocumentChunk.embedding.cosine_distance(query_vector)
+    # Calculate vector scores and normalize text once per eligible chunk. Only IDs
+    # and scores leave this stage; source text is fetched verbatim for finalists.
+    candidates = select(
+        DocumentChunk.id, DocumentChunk.document_id,
+        (1.0 - distance).label("similarity"),
+        func.translate(func.lower(DocumentChunk.content), SPACING, "").label("body"),
+    ).where(*scope).cte("candidates").prefix_with("MATERIALIZED")
+    c = candidates.c
+    exact = or_(false(), *(func.strpos(c.body, p) > 0 for p in query.phrases))
+    hits = sum((cast(func.strpos(c.body, t) > 0, Integer) for t in query.terms), literal(0))
+    scored = select(
+        c.id, c.document_id, c.similarity, exact.label("exact"), hits.label("hits"),
+    ).cte("scored").prefix_with("MATERIALIZED")
+    s = scored.c
+    # At least three distinct matches and 2/3 coverage are needed for any
+    # relaxation. The API continues to expose the original cosine similarity.
+    count = max(len(query.terms), 1)
+    coverage = s.hits * (1.0 / count)
+    strong = (s.hits >= 3) & (s.hits * 3 >= count * 2)
+    bonus = case((strong, 0.08 * coverage), else_=0.0)
+    eligible = s.exact | (s.similarity + bonus >= get_settings().rag_min_similarity)
+    order = (s.exact.desc(), (s.similarity + 0.12 * coverage).desc(), s.id)
+    if balanced:
+        rank = func.row_number().over(partition_by=s.document_id, order_by=order)
+        order = (rank, *order)
+    return (
+        select(
+            s.id.label("chunk_id"), s.document_id, Document.filename,
+            DocumentChunk.page_number, DocumentChunk.chunk_index,
+            DocumentChunk.content.label("text"), s.similarity,
+        )
+        .select_from(scored)
+        .join(DocumentChunk, DocumentChunk.id == s.id)
+        .join(Document, Document.id == s.document_id)
+        .where(eligible)
+        .order_by(*order)
+    )
+
+
 def search(db: Session, owner_id: UUID, base_id: UUID, request: Question,
            document_id: UUID | None = None, *, document_ids: list[UUID] | None = None) -> list[Source]:
     progress = (index_chunks(db, owner_id, base_id, only=document_ids) if document_ids
@@ -98,30 +142,10 @@ def search(db: Session, owner_id: UUID, base_id: UUID, request: Question,
         return []
     db.commit()
     query_vector = model_client.embed([request.question])[0]
-    distance = DocumentChunk.embedding.cosine_distance(query_vector)
-    order = (distance, DocumentChunk.id)
-    if document_ids:
-        # Rank within each document before comparing distances across documents.
-        rank = func.row_number().over(partition_by=DocumentChunk.document_id, order_by=order)
-        order = (rank, *order)
-    rows = db.execute(
-        select(
-            DocumentChunk.id.label("chunk_id"),
-            DocumentChunk.document_id,
-            Document.filename,
-            DocumentChunk.page_number,
-            DocumentChunk.chunk_index,
-            DocumentChunk.content.label("text"),
-            (1.0 - distance).label("similarity"),
-        )
-        .join(Document, Document.id == DocumentChunk.document_id)
-        .where(*scope)
-        .order_by(*order)
-        .limit(max(request.top_k, len(document_ids or [])))
-    ).mappings().all()
+    ranked = _ranked_chunks(scope, query_vector, request.question, balanced=bool(document_ids))
+    rows = db.execute(ranked.limit(max(request.top_k, len(document_ids or [])))).mappings().all()
     db.commit()
-    threshold = get_settings().rag_min_similarity
-    return [Source.model_validate(row) for row in rows if row["similarity"] >= threshold]
+    return [Source.model_validate(row) for row in rows]
 
 
 def insufficient_answer() -> Answer:
@@ -149,7 +173,8 @@ def grounded_answer(result: model_client.ModelAnswer, sources: list[Source]) -> 
 
 
 def ask(db: Session, owner_id: UUID, base_id: UUID, request: Question) -> Answer:
-    return answer_from_sources(request.question, search(db, owner_id, base_id, request))
+    sources = search(db, owner_id, base_id, request)
+    return reading_service.lookup_answer(request.question, sources) or answer_from_sources(request.question, sources)
 
 
 def answer_from_sources(question: str, sources: list[Source]) -> Answer:

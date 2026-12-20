@@ -534,3 +534,42 @@ def test_local_joint_retrieval_with_different_values(client, chat):
     turn = _events(client, thread, headers, payload)[-1][1]
     assert {s["document_id"] for s in turn["answer"]["citations"]} == {doc, alt}
     assert "28" in turn["answer"]["content"] and "35" in turn["answer"]["content"]
+
+
+def test_pronoun_context_respects_document_switch(client, chat, monkeypatch):
+    base, thread, headers = chat
+    first = _new_text(client, base, headers, "first.txt", "第一份人物简介。")
+    second = _new_text(client, base, headers, "second.txt", "第二份人物简介。")
+    queries = []
+
+    def search(db, owner, base, request, **filters):
+        queries.append(request.question)
+        return []
+
+    monkeypatch.setattr(rag_service, "search", search)
+    for document, question in [(first, "李教授有哪些成果？"), (first, "文中提到的她是谁？"),
+                               (second, "她还有其他贡献吗？")]:
+        _events(client, thread, headers, {"question": question, "document_id": document})
+    assert "李教授" in queries[1] and "文中提到的她是谁？" in queries[1]
+    assert queries[2] == "她还有其他贡献吗？"
+
+
+def test_stream_literal_description_cites_local_context_without_generation(client, chat, monkeypatch):
+    base, thread, headers = chat
+    passage = "课程作业封面。\n李教授主持了研究。她是航天测绘的先行者，长期参与测绘研究。"
+    doc = _new_text(client, base, headers, "研究.txt", passage)
+
+    def embed(texts):
+        return [[1.0, 0.0] if t == passage else [0.0, 1.0] for t in texts]
+
+    monkeypatch.setattr(model_client, "embed", embed)
+    monkeypatch.setattr(model_client, "stream_answer", lambda *_: pytest.fail("No generation needed"))
+    monkeypatch.setattr(model_client, "generate_answer", lambda *_: pytest.fail("No generation needed"))
+    question = "文中如何描述“她是航天测绘的先行者”？"
+    result = _events(client, thread, headers, {"question": question})[-1][1]["answer"]
+    assert result["answered"] and "李教授" in result["content"] and "先行者" in result["content"]
+    assert result["citations"][0]["text"] == passage.splitlines()[1]
+    assert result["citations"][0]["document_id"] == doc
+    assert client.get(thread + "/messages", headers=headers).json()[-1] == result
+    who = client.post(base + "/ask", headers=headers, json={"question": "文中称谁为“航天测绘的先行者”？"})
+    assert who.json()["answer"] == result["content"]

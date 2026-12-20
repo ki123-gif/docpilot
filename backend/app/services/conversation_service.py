@@ -173,7 +173,8 @@ def _recent_pairs(db: Session, record: Conversation, context_end: int):
     # Only successful replies without citations are non-document turns.
     reply = aliased(Message)
     return db.execute(
-        select(Message.content, reply.content, reply.answered, reply.citations != [])
+        select(Message.content, reply.content, reply.answered, reply.citations != [],
+               Message.document_id, Message.scope)
         .join(reply, (reply.conversation_id == Message.conversation_id)
               & (reply.position == Message.position + 1))
         .where(
@@ -188,7 +189,7 @@ def _recent_pairs(db: Session, record: Conversation, context_end: int):
 
 def _chat_history(db: Session, record: Conversation, context_end: int) -> list[dict[str, str]]:
     history = []
-    for question, answer, answered, citations in _recent_pairs(db, record, context_end):
+    for question, answer, answered, citations, _, _ in _recent_pairs(db, record, context_end):
         # Never send a document question, refusal, excerpt or earlier model identity.
         if not answered or citations or direct_reply(question) is not None:
             break
@@ -202,17 +203,20 @@ def _chat_history(db: Session, record: Conversation, context_end: int) -> list[d
 # Scope short references to this thread. Never use earlier answers as evidence.
 _FOLLOW_UP = re.compile(
     r"^(那[么个]?|它|他[们]?|她[们]?|这[个些项条种里]?|上[述面次]|刚才|具体|再说|还有|"
+    r"(?:文中|为什么说|为什么|请问|那么|关于|请介绍一下|请介绍)(?:提到的)?[他她它]|"
     r"能否再|能再|what about\b|how about\b|and\b|they\b|it\b)|呢[？?]?$",
     re.IGNORECASE,
 )
 
 
-def _contextualize(db: Session, record: Conversation, question: str, context_end: int) -> str:
+def _contextualize(db: Session, record: Conversation, question: str, context_end: int,
+                   document_id: UUID | None = None, scope: DocumentScope | None = None) -> str:
     if not context_end or len(question) > 180 or not _FOLLOW_UP.search(question):
         return question
     context = []
-    for prior, _, answered, citations in _recent_pairs(db, record, context_end):
-        if answered and not citations:
+    expected_scope = scope.model_dump(mode="json") if scope else None
+    for prior, _, answered, citations, doc, selection in _recent_pairs(db, record, context_end):
+        if doc != document_id or selection != expected_scope or (answered and not citations):
             break
         context.append(prior[:180])
         if not _FOLLOW_UP.search(prior):
@@ -246,7 +250,7 @@ def prepare_turn(
                     "chat" if chat else "auto", document_id, context_end, scope=scope, **options)
 
     if scope:
-        query = _contextualize(db, record, request.question, context_end)
+        query = _contextualize(db, record, request.question, context_end, scope=scope)
         result = multi_document.answer(db, owner_id, base_id, scope, query, request.top_k)
         db.commit()
         return turn(query, [], direct=result)
@@ -262,13 +266,13 @@ def prepare_turn(
         return turn(request.question, [], direct=summary or rag_service.insufficient_answer())
     if document_id is not None:
         document_service.get_document(db, owner_id, base_id, document_id)
-    query = _contextualize(db, record, request.question, context_end)
+    query = _contextualize(db, record, request.question, context_end, document_id=document_id)
     db.commit()
     filters = {"document_id": document_id} if document_id is not None else {}
     sources = rag_service.search(db, owner_id, base_id, Question(question=query, top_k=request.top_k), **filters)
     # No open transaction or row locks during generation, including the empty-library case.
     db.commit()
-    return turn(query, sources)
+    return turn(query, sources, direct=reading_service.lookup_answer(query, sources))
 
 
 def save_turn(db: Session, turn: Turn, result: Answer) -> TurnResponse:

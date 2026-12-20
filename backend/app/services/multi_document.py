@@ -147,7 +147,7 @@ def answer(db: Session, owner: UUID, base: UUID, scope: DocumentScope, query: st
         return result
 
     # Never present an unverified synthesis. Recover exact sentences only when
-    # both the vector threshold and meaningful words from the question match.
+    # both retrieval and meaningful words from the question support them.
     terms = set(reading_service._terms(query)) - {
         "多少", "分别", "文档", "内容", "哪些", "问题", "什么", "如何", "要求", "规定", "the", "what",
     }

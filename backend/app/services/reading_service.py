@@ -14,10 +14,10 @@ from app.models import Document, DocumentChunk, KnowledgeBase
 from app.schemas.document import Digest, Passage, Section
 from app.schemas.rag import Answer, Source
 from app.services.document_service import get_document
+from app.services.lexical import analyze, normalize, terms as _terms
 
 # Full sentences or bounded exact subspans. Never join across a page or invent a page number.
 _SENTENCES = re.compile(r"[^\n。！？!?；;]{1,160}?(?:[。！？!?；;]+|(?<=\.)(?=\s)|(?=\n|$))|[^\n。！？!?；;]{1,160}")
-_TERMS = re.compile(r"[\u3400-\u9fff]{2,}|[a-zA-Z0-9]{2,}")
 _SUMMARY = re.compile(
     r"(?:请|麻烦)?(?:你)?(?:帮我|给我)?(?:简要|简单|详细)?"
     r"(?:(?:总结|概括|概述|梳理|提炼)(?:一下|下)?(?:这[份篇个]|本篇|本)?"
@@ -32,23 +32,17 @@ def wants_summary(question: str) -> bool:
     return bool(_SUMMARY.fullmatch(re.sub(r"\s+", "", question.lower()).strip("，。！？?!.")))
 
 
-def _terms(text: str):
-    for word in _TERMS.findall(text.lower()):
-        if word[0].isascii():
-            yield word
-        else:
-            for i in range(len(word) - 1):
-                yield word[i:i + 2]
-
-
 def _topic(text: str) -> str:
     text = re.sub(r"^(?:第[一二三四五六七八九十\d]+[章节条]|\d+[、.])\s*", "", text)
     text = re.sub(r"^(?:本页|本文|本章|本节)(?:主要)?(?:介绍|讨论|说明|阐述)(?:了)?", "", text) or text
+    text = re.sub(r"^(?:综上所述|总而言之|总之|此外|因此|由此可见)[，,]\s*", "", text)
+    text = re.sub(r"^通过学习(?=.{4,})", "", text)
     head = re.split(r"[，,：:。；;（(]|应当|必须|包括|可以|不得|需要|主要|分为|是指|为\s*\d", text)[0]
     return (head.strip() or text.strip())[:20].strip()
 
 
-def _questions(points: list[Passage]) -> list[str]:
+def _questions(points: list[Passage], chunks: Sequence[DocumentChunk]) -> list[str]:
+    originals = {chunk.id: chunk.content for chunk in chunks}
     questions = []
     seen = set()
     for point in sorted(points, key=lambda p: not bool(re.search(r"\d|必须|不得|包括", p.text))):
@@ -57,7 +51,16 @@ def _questions(points: list[Passage]) -> list[str]:
         seen.add(point.topic)
         text = point.text
         number = re.match(r"(.{2,26}?)(?:为|是|最多|不超过|共|可达|至少)\s*\d", text)
-        if number:
+        reference = re.fullmatch(r"[他她]是(.{3,})", point.topic)
+        if reference:
+            # Do not ask for a person's identity from an isolated pronoun.
+            preceding = originals[point.chunk_id].partition(text)[0].rstrip()
+            if len(preceding) < 4:
+                continue
+            question = f"文中称谁为“{reference[1]}”？"
+        elif point.topic.startswith(("他", "她", "它", "该项", "上述")):
+            continue
+        elif number:
             question = number[1] + ("是多久？" if number[1].endswith(("期限", "时长", "周期")) else "是多少？")
         elif "包括" in text:
             question = text.split("包括", 1)[0][:25] + "包括哪些内容？"
@@ -65,16 +68,26 @@ def _questions(points: list[Passage]) -> list[str]:
             question = f"关于“{point.topic}”，有哪些限制或要求？"
         else:
             question = f"文中如何描述“{point.topic}”？"
-        if question not in questions:
+        # The same literal match is sufficient for admission in the search query.
+        # Reading stays local and requires neither an embedding nor a generation call.
+        if question not in questions and analyze(question).exact_in(point.text):
             questions.append(question)
-    topic = points[0].topic
-    for q in ("这份文档主要讲了什么？", f"关于“{topic}”，文中有哪些具体信息？",
-              f"第 {points[-1].page_number} 页有哪些要点？"):
-        if len(questions) >= 3:
-            break
-        if q not in questions:
-            questions.append(q)
+    if len(questions) < 3:
+        questions.append("这份文档主要讲了什么？")
     return questions[:5]
+
+
+def supported_questions(proposed: list[str], digest: Digest) -> list[str]:
+    """Keep AI suggestions only when a searchable subject occurs in a reviewed excerpt."""
+    verified = []
+    for question in proposed:
+        query = analyze(question)
+        if query.phrases and all(any(phrase in normalize(p.text) for p in digest.points)
+                                 for phrase in query.phrases):
+            verified.append(question)
+    if len(verified) < 3:
+        verified.extend(digest.questions)
+    return list(dict.fromkeys(verified))[:5]
 
 
 _HEADING = re.compile(
@@ -164,7 +177,7 @@ def extract(chunks: Sequence[DocumentChunk]) -> Digest:
                 page_number=x.chunk.page_number, text=x.text, topic=_topic(x.text))
         for x in chosen
     ]
-    return Digest(readable_pages=len(pages), points=points, questions=_questions(points),
+    return Digest(readable_pages=len(pages), points=points, questions=_questions(points, chunks),
                   overview=_preview(points), outline=_outline(chunks))
 
 
@@ -175,10 +188,38 @@ def overview(db: Session, owner: UUID, base: UUID, document_id: UUID) -> Digest:
     chunks = db.scalars(select(DocumentChunk).where(
         DocumentChunk.document_id == document_id
     ).order_by(DocumentChunk.chunk_index)).all()
-    digest = extract(chunks)
-    if not document.filename.lower().endswith(".pdf"):
-        digest.questions = [re.sub(r"^第 (\d+) 页", r"第 \1 段", q) for q in digest.questions]
-    return digest
+    return extract(chunks)
+
+
+_LOOKUP = re.compile(r'文中(如何描述|称谁为)[“「"]([^”」"\n]{3,100})[”」"][？?]?')
+_ESCAPE = str.maketrans({c: "\\" + c for c in "\\`*_[]<>|~$#!&"})
+
+
+def lookup_answer(question: str, sources: list[Source]) -> Answer | None:
+    """Answer explicit wording lookups with a contiguous excerpt from one chunk."""
+    lookup = _LOOKUP.fullmatch(question)
+    if not lookup or not analyze(question).phrases:
+        return None
+    kind, phrase = lookup.groups()
+    for source in sources:
+        sentences = list(_SENTENCES.finditer(source.text))
+        for i, match in enumerate(sentences):
+            sentence = match.group().strip()
+            if phrase in sentence:
+                start = match.start()
+                if kind == "称谁为" and not re.search(r"[他她]是" + re.escape(phrase), sentence):
+                    continue
+                if sentence.startswith(("他", "她", "它")) or kind == "称谁为":
+                    if i == 0 or len(sentences[i - 1].group().strip()) < 4:
+                        continue
+                    start = sentences[i - 1].start()
+                quote = source.text[start:match.end()].strip()
+                if len(quote) <= len(phrase) + 2:
+                    continue
+                citation = source.model_copy(update={"text": quote})
+                return Answer(answer="**原文摘录**\n\n" + quote.translate(_ESCAPE),
+                              answered=True, citations=[citation])
+    return None
 
 
 def summary_answer(db: Session, owner: UUID, base: UUID, document_id: UUID | None) -> Answer | None:
@@ -197,9 +238,8 @@ def summary_answer(db: Session, owner: UUID, base: UUID, document_id: UUID | Non
     sources = [Source(document_id=doc.id, filename=doc.filename, similarity=None,
                       **p.model_dump(exclude={"topic"})) for p in digest.points]
     # Keep Markdown syntax embedded in the original PDF literal.
-    escape = str.maketrans({c: "\\" + c for c in "\\`*_[]<>|~$"})
     unit = "页" if doc.filename.lower().endswith(".pdf") else "段"
-    lines = [f"- 第 {p.page_number} {unit} · {p.text.translate(escape)}" for p in digest.points]
+    lines = [f"- 第 {p.page_number} {unit} · {p.text.translate(_ESCAPE)}" for p in digest.points]
     return Answer(
         answer=f"**全文要点** · 已分析 {digest.readable_pages} {unit}文字\n\n" + "\n".join(lines),
         answered=True, citations=sources,

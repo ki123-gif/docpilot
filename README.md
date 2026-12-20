@@ -58,6 +58,8 @@
 3. 打开回答的引用，阅读器会跳到对应页面或段落并尝试高亮原文。小屏幕使用「返回提问」切回对话。多文档模式下查阅引文会保留所选范围。
 4. 如果还需要连贯的概述，点击「生成 AI 摘要」。启用 DeepSeek 时需要确认发送选出的原文摘录。自动提取和原文阅读始终在本机处理。
 
+要查具体措辞，可以问「文中如何描述“试用期员工的借阅期限”？」。普通文档问答会优先查找引号内的具体短语。找到带上下文的原句时，DocPilot 在本地返回「原文摘录」和可点击的引用。解释、分析类问题仍会交给所选模型。
+
 ## 这个答案出自哪一页？
 
 > **试用期员工的借阅期限是多久？**
@@ -111,7 +113,7 @@ python -B -X utf8 deploy/stack.py check
 | Web | Next.js、React、TypeScript、Tailwind CSS。同源网关管理会话 Cookie，浏览器解析 POST 流式响应 |
 | API | FastAPI、Pydantic、SQLAlchemy、Alembic。Argon2id 密码哈希、JWT 鉴权、资源归属验证 |
 | 文档 | 限时子进程提取 PDF、DOCX、TXT 与 Markdown，保留原件和引文位置 |
-| 检索 | PostgreSQL 17、pgvector、Qwen3 Embedding。按用户和知识库限定候选范围，按余弦距离排序 |
+| 检索 | PostgreSQL 17、pgvector、Qwen3 Embedding。按用户和知识库限定候选范围，结合原文短语、关键词覆盖率和向量相似度排序 |
 | 回答 | llama.cpp、Qwen3。核对候选原文，发送 SSE 增量预览，事务提交后返回最终答复 |
 | 运维 | Docker Compose、Caddy、结构化访问日志、PostgreSQL 与文档原件联合备份及恢复演练 |
 
