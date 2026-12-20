@@ -4,7 +4,7 @@
 
 默认使用本地 Qwen。也可以[启用 DeepSeek Flash 或 Pro](docs/deepseek.md)，只将回答生成切到云端。问题、相关追问和检索片段会发送给 DeepSeek，按 API 用量计费。
 
-[观看 62 秒中文实录](docs/demo/docpilot.mp4) · [离线展示页](docs/showcase.html) · [下载示例 PDF](docs/demo/borrowing-guide.pdf) · [API 手册](docs/api.md) · [部署与备份](deploy/README.md)
+[观看 62 秒中文实录](docs/demo/docpilot.mp4) · [离线展示页](docs/showcase.html) · [下载示例 PDF](docs/demo/borrowing-guide.pdf) · [API 手册](docs/api.md) · [问答质量评测](docs/quality.md) · [部署与备份](deploy/README.md)
 
 [![DocPilot 工作台，显示一个知识库、文档和对话](docs/screenshots/dashboard.png)](docs/demo/docpilot.mp4)
 
@@ -125,13 +125,14 @@ backend/alembic/     数据库迁移
 backend/tests/       PostgreSQL 临时表与本地模型测试
 frontend/app/        桌面及移动端页面、会话网关、SSE 客户端
 deploy/              独立部署、健康检查、API 与浏览器验收、备份恢复
+deploy/quality/      合成题集、隔离环境探针、评测指标与交互报告
 docs/                技术文档、演示材料和 OpenAPI 快照
 docker-compose.yml   原有开发数据库
 ```
 
 ## 运行边界
 
-本地环境已验证。公网入口仅有配置模板，未验证真实域名、证书续期或生产负载。当前版本处理可提取的文字，不含 OCR、团队共享或重排序。引用校验可以定位证据，不能保证每句推理都正确。
+本地环境已验证。公网入口仅有配置模板，未验证真实域名、证书续期或生产负载。当前版本处理可提取的文字，检索使用规则加权排序，尚未接入独立的神经重排模型、OCR 或团队共享。引用校验可以定位证据，不能保证每句推理都正确。
 
 <!-- 项目最初的说明保留在此
 # docpilot

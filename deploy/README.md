@@ -24,7 +24,7 @@ Get-FileHash -Algorithm SHA256 .\backend\storage\models\*.gguf
 docker compose version
 ```
 
-仅在要运行本机 pytest 或浏览器测试时，再执行 `.\backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt`。在 Windows PowerShell 中若 `py` 不可用，可将其替换为已有 Python 解释器路径并去掉 `-3.14`。
+要运行本机 pytest、问答质量评测或浏览器测试时，再执行 `.\backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt`。在 Windows PowerShell 中若 `py` 不可用，可将其替换为已有 Python 解释器路径并去掉 `-3.14`。
 
 ## 本地启动
 
@@ -86,9 +86,21 @@ docker @dc logs --tail 30 api
 
 ## 使用示例 PDF 验证 API
 
-已有镜像后执行 `& $python -B -X utf8 deploy/check_api.py`。脚本会在独立项目中启动数据库、模型和 API，核对 [OpenAPI 快照](../docs/openapi.json)，用两个一次性账号验证全部 33 个操作。它还检查越权请求、流式追问、删除文档后的历史引用和空库拒答。运行结束自动移除本次临时资源。测试不会向本机开发数据库写入样例账号。
+已有镜像后执行 `& $python -B -X utf8 deploy/check_api.py`。脚本会在独立项目中启动数据库、模型和 API，核对 [OpenAPI 快照](../docs/openapi.json)，用两个一次性账号验证全部 38 个操作。它还检查越权请求、流式追问、删除文档后的历史引用和空库拒答。运行结束自动移除本次临时资源。测试不会向本机开发数据库写入样例账号。
 
 如果新构建的依赖导致 OpenAPI 描述变化，先比较运行中的 `/openapi.json` 和仓库快照，检查差异后再更新文档。不同版本的 FastAPI 可能对上传字段给出不同的格式注解。
+
+## 文档问答质量评测
+
+准备本机模型及 `backend/requirements-dev.txt` 后，从仓库根目录执行以下命令。首次运行或后端改动后先构建 API 镜像。评测复用镜像，另建独立的数据库、账号、文档卷与本地模型服务，无需启动主站或配置 DeepSeek。
+
+```powershell
+docker compose -p docpilot-stack --env-file deploy/stack.env.example -f deploy/compose.yaml build api
+& $python -B -X utf8 -m unittest discover -s deploy/quality
+& $python -B -X utf8 deploy/evaluate_rag.py --check
+```
+
+命令会打印报告路径。打开 `deploy/local/quality/<UTC 时间>/report.html` 查看逐题对照，同目录有 `results.json`。生成的文件仅在本机保留。[指标定义和实测结果](../docs/quality.md)说明了检查条件和局限。GitHub Actions 执行离线数据与计分测试，完整模型评测在本机运行。
 
 ## 自动化验证
 

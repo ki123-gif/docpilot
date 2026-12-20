@@ -204,7 +204,7 @@ def _with_scores(monkeypatch, scores):
 
 def test_literal_beats_vector_limit_without_changing_evidence(client, library, connection, monkeypatch, other):
     path, headers = library
-    question = "文中如何描述“她是航天测绘的先行者”？"
+    question = "“她是航天测绘的先行者”这句话是什么意思？"
     phrase = "她是航天测绘的先行者"
     quote = "她是航天\n测绘的先行者。"
     passage = "李教授主持了研究。" + quote
@@ -273,3 +273,77 @@ def test_verified_suggestions_retrieve_even_without_vector_support(client, libra
     monkeypatch.setattr(model_client, "synthesize", lambda _: Synthesis(summary="概述", questions=proposed))
     result = client.post(doc + "/synthesis?generation=local", headers=headers).json()["questions"]
     assert result[0] == proposed[0] and not set(proposed[1:]).intersection(result)
+
+
+def test_lookup_preserves_wrapped_pdf_sentences_without_crossing_paragraphs():
+    from app.services.reading_service import lookup_answer
+
+    quote = "出现故障码 E\n07 时，先检查网线\n连接，再重启同步服务。"
+    source = Source(chunk_id=uuid4(), document_id=uuid4(), filename="guide.pdf", page_number=2,
+                    chunk_index=3, similarity=0.4, text="设备维护。\n" + quote + "清理日志。")
+    question = "文中如何描述“故障码 E07”？"
+    answer = lookup_answer(question, [source])
+    assert answer.answered and answer.citations[0].text == quote
+    assert "重启" in answer.answer and "清理日志" not in answer.answer
+    broken = source.model_copy(update={"text": quote.replace("E\n07", "E\n\n07")})
+    assert lookup_answer(question, [broken]) is None
+    # A line in a Word document can be an independent paragraph or a heading.
+    word = source.model_copy(update={"filename": "guide.docx", "text": "设备清单\n出现故障码 E07 时，请重启。"})
+    assert lookup_answer(question, [word]).citations[0].text == "出现故障码 E07 时，请重启。"
+
+
+@pytest.mark.parametrize(("question", "quote", "supported"), [
+    ("报名费是多少元？", "工作坊九点开场。", False),
+    ("这件设备多少钱？", "设备在第 2 层。", False),
+    ("报名费是多少元？", "活动免费。", True),
+    ("报名费是多少元？", "报名费为 19.50 元。", True),
+    ("价格是多少？", "价格为三十元。", True),
+    ("上个问题：费用是多少？\n本次追问：那么几点开场？", "工作坊九点开场。", True),
+])
+def test_cost_questions_need_price_evidence(question, quote, supported):
+    source = Source(chunk_id=uuid4(), document_id=uuid4(), filename="guide.pdf", page_number=1,
+                    chunk_index=0, similarity=0.7, text=quote)
+    generated = model_client.ModelAnswer(answer=quote, quotes=[quote])
+    assert grounded_answer(generated, [source], question).answered is supported
+
+
+def test_pdf_quote_can_recover_only_wrapped_whole_sentences():
+    original = "晚间还书请使用北\n门还书箱。"
+    plain = original.replace("\n", "")
+    source = Source(chunk_id=uuid4(), document_id=uuid4(), filename="guide.PDF", page_number=3,
+                    chunk_index=0, similarity=0.83, text=original)
+
+    def check(quote, **changes):
+        return grounded_answer(model_client.ModelAnswer(answer=quote, quotes=[quote]),
+                               [source.model_copy(update=changes)])
+
+    assert check(plain).citations[0].text == original
+    assert not check(plain, filename="guide.txt").answered
+    assert not check(plain, text=original.replace("\n", "\n\n")).answered
+    assert not check(plain, text=original.replace("北\n门", "北1\n门")).answered
+    assert not check(plain.replace("北", "南")).answered
+    assert not check(plain[2:]).answered
+    assert not check(plain[:-1]).answered
+
+
+def test_only_multi_part_queries_use_multiple_example_quotes(monkeypatch):
+    import json
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(model_client, "get_settings", lambda: SimpleNamespace(llm_provider="local", llm_model="local"))
+
+    for question, count in [("闭馆了，去哪里还书？", 1), ("在哪里报到，几点开场？", 2),
+                            ("两边的借阅期限分别是多少天？", 2)]:
+        payload = model_client._answer_payload(question, ["资料甲", "资料乙"])
+        assert len(json.loads(payload["messages"][2]["content"])["quotes"]) == count
+
+
+@pytest.mark.parametrize(("question", "evidence", "ok"), [
+    ("一次能借几本书？", "借阅期限为 28 天。", False),
+    ("一次能借几本书？", "每次最多借六本书。", True),
+    ("设备能借多少台？", "每人可借 3 台。", True),
+    ("一共几次？", "不限次数。", True),
+    ("费用多少天能退？", "申请后 3 天到账。", True),
+])
+def test_count_evidence_must_support_the_requested_unit(question, evidence, ok):
+    assert rag_service.supports_measure(question, evidence) is ok

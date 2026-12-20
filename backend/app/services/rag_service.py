@@ -152,19 +152,73 @@ def insufficient_answer() -> Answer:
     return Answer(answer="当前知识库中没有找到足够的原文依据。", answered=False, citations=[])
 
 
-def grounded_answer(result: model_client.ModelAnswer, sources: list[Source]) -> Answer:
+_ASK_AMOUNT = re.compile(
+    r"多少钱|多少(?:万?元|块钱|美元|欧元|人民币)|(?:单价|价格|售价|费用|收费|费|金额|预算)(?:是|为|要)?多少(?:[？?。，]|$)"
+)
+_MONEY = re.compile(
+    r"[￥¥$€]\s*\d|[\d零一二三四五六七八九十百千万亿两]+\s*(?:美|欧|港|日|万|亿)?元|"
+    r"\d+\s*块钱|免费|免收|不收费|无需付费"
+)
+
+
+_ASK_COUNT = re.compile(r"(?:多少|几)\s*(本|册|台|件|套|次|张|份|辆)")
+_QUANTITY = r"(?:\d+|[零一二三四五六七八九十百千万两]+)\s*"
+
+
+def supports_measure(question: str, evidence: str) -> bool:
+    """Require explicit amounts or count units in the cited evidence."""
+    current = question.rsplit("\n本次追问：", 1)[-1]
+    if _ASK_AMOUNT.search(current) and not _MONEY.search(evidence):
+        return False
+    for unit in _ASK_COUNT.findall(current):
+        if not re.search(_QUANTITY + unit, evidence) and not re.search(r"不限|不设上限|没有数量限制", evidence):
+            return False
+    return True
+
+
+_PDF_WRAP = re.compile(r"(?<=[\u3400-\u9fff])\n(?=[\u3400-\u9fff])")
+
+
+def _citation(quote: str, sources: list[Source]) -> Source | None:
+    if not quote.strip():
+        return None
+    for source in sources:
+        if quote in source.text and (len(quote) >= 4 or quote == source.text):
+            return source.model_copy(update={"text": quote})
+
+    # A PDF renderer may wrap a Chinese sentence mid-word. Only recover whole
+    # sentences. Map back to the original span, including every original newline.
+    if not quote.endswith(("。", "！", "？")) or len(quote) < 4:
+        return None
+    for source in sources:
+        if not source.filename.lower().endswith(".pdf") or "\n" not in source.text:
+            continue
+        wraps = {m.start() for m in _PDF_WRAP.finditer(source.text)}
+        offsets = [i for i in range(len(source.text)) if i not in wraps]
+        joined = "".join(source.text[i] for i in offsets)
+        start = joined.find(quote)
+        if start < 0 or (start and joined[start - 1] not in "。！？\n"):
+            continue
+        original = source.text[offsets[start]:offsets[start + len(quote) - 1] + 1]
+        return source.model_copy(update={"text": original})
+    return None
+
+
+def grounded_answer(result: model_client.ModelAnswer, sources: list[Source], question: str = "") -> Answer:
     # Only PostgreSQL supplies source metadata. Accept exact quotes from this
     # request's retrieved chunks, never file names or page IDs from the model.
     if not result.answer or not result.quotes or re.search(r"\[\d+\]|【\d+】", result.answer):
         return insufficient_answer()
     citations = []
     for quote in dict.fromkeys(result.quotes):
-        match = next((item for item in sources if quote in item.text), None)
-        if match is None or not quote.strip() or (len(quote) < 4 and quote != match.text):
+        citation = _citation(quote, sources)
+        if citation is None:
             return insufficient_answer()
-        citations.append(match.model_copy(update={"text": quote}))
+        citations.append(citation)
     answer = result.answer
     evidence = " ".join(source.text for source in citations)
+    if not supports_measure(question, evidence):
+        return insufficient_answer()
     numbers = set(re.findall(r"\d+(?:\.\d+)?", answer))
     if not numbers.issubset(re.findall(r"\d+(?:\.\d+)?", evidence)) or re.fullmatch(r"[\d.,%]+", answer):
         # Keep units and avoid silently substituting model-generated numbers.
@@ -181,4 +235,4 @@ def answer_from_sources(question: str, sources: list[Source]) -> Answer:
     if not sources:
         return insufficient_answer()
     result = model_client.generate_answer(question, [item.text for item in sources])
-    return grounded_answer(result, sources)
+    return grounded_answer(result, sources, question)

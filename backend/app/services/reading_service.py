@@ -201,20 +201,27 @@ def lookup_answer(question: str, sources: list[Source]) -> Answer | None:
     if not lookup or not analyze(question).phrases:
         return None
     kind, phrase = lookup.groups()
+    wanted = normalize(phrase)
     for source in sources:
-        sentences = list(_SENTENCES.finditer(source.text))
-        for i, match in enumerate(sentences):
-            sentence = match.group().strip()
-            if phrase in sentence:
-                start = match.start()
-                if kind == "称谁为" and not re.search(r"[他她]是" + re.escape(phrase), sentence):
+        # A PDF line break may be in the middle of a word. Retain the exact
+        # character span, never joining separate paragraphs, chunks or pages.
+        pattern = r"[^\n]+(?:\n[^\n]+)*" if source.filename.lower().endswith(".pdf") else r"[^\n]+"
+        for paragraph in re.finditer(pattern, source.text):
+            body = paragraph.group()
+            sentences = list(re.finditer(r"[^。！？!?；;]+[。！？!?；;]*", body))
+            for i, match in enumerate(sentences):
+                sentence = normalize(match.group())
+                if wanted not in sentence:
                     continue
+                if kind == "称谁为" and not re.search(r"[他她]是" + re.escape(wanted), sentence):
+                    continue
+                start = match.start()
                 if sentence.startswith(("他", "她", "它")) or kind == "称谁为":
                     if i == 0 or len(sentences[i - 1].group().strip()) < 4:
                         continue
                     start = sentences[i - 1].start()
-                quote = source.text[start:match.end()].strip()
-                if len(quote) <= len(phrase) + 2:
+                quote = body[start:match.end()].strip()
+                if not len(wanted) + 2 < len(normalize(quote)) <= 320:
                     continue
                 citation = source.model_copy(update={"text": quote})
                 return Answer(answer="**原文摘录**\n\n" + quote.translate(_ESCAPE),

@@ -139,7 +139,7 @@ async def stream_message(turn: PreparedTurn, db: Database) -> AsyncIterator[Serv
         elif turn.sources:
             passages = [source.text for source in turn.sources]
             async for item, final in model_client.stream_answer(turn.query, passages):
-                checked = rag_service.grounded_answer(item, turn.sources)
+                checked = rag_service.grounded_answer(item, turn.sources, turn.query)
                 if final:
                     result = checked
                     continue

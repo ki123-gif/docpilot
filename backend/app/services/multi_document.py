@@ -141,7 +141,7 @@ def answer(db: Session, owner: UUID, base: UUID, scope: DocumentScope, query: st
     prompt = "综合各份材料作答，分别逐字引用相关依据，不推断缺失的信息。\n" + query
     passages = [f"材料{'甲乙丙丁'[scope.ids.index(s.document_id)]}原文\n{s.text}" for s in sources]
     model = model_client.generate_answer(prompt, passages)
-    result = rag_service.grounded_answer(model, sources)
+    result = rag_service.grounded_answer(model, sources, query)
     cited = {s.document_id for s in result.citations}
     if result.answered and cited == set(names):
         return result
@@ -154,7 +154,7 @@ def answer(db: Session, owner: UUID, base: UUID, scope: DocumentScope, query: st
     verified = list(result.citations)
     for item in _excerpts(query, sources):
         overlap = terms.intersection(reading_service._terms(item.text))
-        if (item.document_id not in cited and overlap and
+        if (item.document_id not in cited and overlap and rag_service.supports_measure(query, item.text) and
                 (len(overlap) >= 2 or any(word.isascii() and len(word) >= 4 for word in overlap))):
             verified.append(item)
             cited.add(item.document_id)

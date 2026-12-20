@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>DocPilot · 文档问答质量报告</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#173638;--teal:#08786d;--light:#e4f4ee;--dim:#526d70;--rule:#dce6e3;--amber:#984808}
+body{margin:0;background:#f5f8f7;color:var(--ink);font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main,header>div{max-width:1190px;padding:0 30px;margin:auto}
+header{background:white;border-bottom:1px solid var(--rule)}
+header>div,.toolbar,.between,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header>div,.between{justify-content:space-between}
+header>div{height:68px}
+header b{font-size:21px;letter-spacing:-.8px;display:flex;align-items:center;gap:9px}
+main{padding-bottom:52px}h1{font-size:32px;letter-spacing:-1px;margin:34px 0 3px}h2{font-size:19px;margin:0}
+p{margin:4px 0}small,.muted,footer{color:var(--dim);font-size:13px}b{font-weight:650}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:22px 0 30px}
+article,.table{background:white;border:1px solid var(--rule);border-radius:14px;overflow:hidden}
+article{padding:20px;display:flex;flex-direction:column}article small{flex:1}strong{display:block;font-size:33px;line-height:1.5;letter-spacing:-.8px}
+.track{height:6px;border-radius:4px;background:#edf2f0;overflow:hidden;margin:10px 0 2px}
+.fill{height:100%;background:var(--teal)}.warn{color:var(--amber);background:#fff0dc}
+.tag{padding:3px 9px;border-radius:6px;font-size:12px;font-weight:650;white-space:nowrap}
+.ok{background:var(--light);color:#05675b}
+button,input,select{font:inherit;font-size:14px;color:var(--ink);border-radius:8px;background:white;border:1px solid #cbdad6;padding:7px 12px}
+button,select,summary{cursor:pointer}button:hover,select:hover{border-color:var(--teal)}
+button[aria-pressed=true]{color:white;background:var(--teal);border-color:var(--teal)}
+:focus-visible{outline:3px solid #36a896;outline-offset:-3px}
+.toolbar{margin:13px 0}nav{gap:6px}.spacer{flex:1}input{width:212px;min-width:0}
+.row{display:grid;align-items:center;grid-template-columns:38px minmax(0,1fr) 88px 88px 88px 97px 18px;gap:12px;padding:14px 21px}
+.labels{background:#edf3f1;font-size:13px;color:var(--dim);font-weight:600}
+details{border-top:1px solid var(--rule)}
+summary{list-style:none}summary::-webkit-details-marker{display:none}
+summary:hover,details[open] summary{background:#f5fbf9}
+summary:after{content:"+";font-size:20px;color:var(--teal)}details[open] summary:after{content:"−"}
+.detail{display:grid;grid-template-columns:1fr 1fr;gap:24px;padding:6px 28px 22px 71px;background:#f5fbf9;overflow-wrap:anywhere}
+.detail b{font-size:13px;color:var(--teal);display:block;margin-top:12px}
+.detail p{white-space:pre-wrap;font-size:14px}.detail em{font-style:normal;color:var(--amber)}
+blockquote{margin:9px 0;padding:6px 12px;background:white;border-left:3px solid #8bc6bb;font-size:14px}
+footer{margin-top:22px;overflow-wrap:anywhere}
+#notes{padding:12px 16px;margin:-10px 0 24px;border-radius:10px}
+#empty{padding:22px;text-align:center}.compact{display:none}
+@media(max-width:890px){
+ .stats{grid-template-columns:1fr 1fr}.row{grid-template-columns:30px minmax(0,1fr) 89px 12px;gap:8px;padding:12px}
+ .full,.spacer{display:none}.compact{display:block}.detail{grid-template-columns:1fr;gap:0;padding:0 18px 18px}
+ input{flex:1}main,header>div{padding-left:16px;padding-right:16px}header>div{height:58px}
+}
+@media(max-width:530px){h1{font-size:25px;margin-top:22px}strong{font-size:25px}article{padding:13px}.stats{gap:8px;margin:16px 0 22px}
+ .toolbar{gap:8px}nav{width:100%}button{flex:auto;padding:7px 6px}.row{font-size:14px}header small{font-size:11px}}
+</style></head>
+<body><header><div><b><svg viewBox="0 0 40 36" width="34" aria-hidden="true"><path d="M1 8 39 1 27 35 15 24 13 33 11 18Z" fill="#08786d"/><path d="M1 8 39 1 11 18Z" fill="#15ad98"/><path d="M11 18 39 1 15 22 13 33Z" fill="#094944"/></svg>DocPilot</b><small id="run"></small></div></header>
+<main><h1>文档问答质量报告</h1><p id="intro" class="muted"></p>
+<div class="stats" id="stats"></div>
+<div class="warn" id="notes" hidden></div>
+<div class="between"><h2>逐题核对</h2><small id="count" aria-live="polite"></small></div>
+<div class="toolbar"><nav aria-label="结果范围"><button aria-pressed="true">全部</button><button aria-pressed="false">需复核</button><button aria-pressed="false">检索改善</button></nav>
+<span class="spacer"></span><select id="group" aria-label="题目类别"><option value="">全部类别</option></select>
+<input id="query" type="search" aria-label="搜索题目或编号" placeholder="搜索题目或编号"></div>
+<section class="table"><div class="row labels"><span>编号</span><span>问题</span><span class="full">向量召回</span><span class="full">混合召回</span><span class="full">完成耗时</span><span>核对结果</span></div>
+<div id="rows"></div><div id="empty" hidden>没有符合条件的题目，请调整筛选条件。</div></section>
+<footer><b>如何读这份报告</b>
+<p>召回率按每题前四条结果覆盖的标注页比例取平均。引用页覆盖率只计入位置和摘录均可核实的原文。两项均只统计有答案的题目。</p>
+<p>关键词匹配用于筛查，近义表达也可能被标记。点开任一问题可对照回答、引文与标注原文。延迟按串行请求测量，含检索和生成，不含索引及浏览器渲染。</p>
+<p id="meta"></p></footer></main>
+<script type="application/json" id="data">__REPORT__</script>
+<script>
+const el = id => document.getElementById(id)
+const data = JSON.parse(el("data").textContent)
+const {metrics:m, rows, documents:docs} = data
+const esc = value => String(value).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;")
+const pct = n => n == null ? "—" : (n*100).toFixed(1).replace(/\.0$/,"")+"%"
+const sec = n => n == null ? "—" : (n/1000).toFixed(2)+" s"
+const ok = r => ["标注匹配","正确拒答"].includes(r.status)
+const improved = r => r.hybrid_recall > r.vector_recall
+const page = key => docs[key[0]].name+" · 第 "+key.slice(1)+" 页"
+function card(title,value,line,ratio) {
+  return "<article><b>"+title+"</b><strong>"+value+"</strong><small>"+line+"</small>"+
+    (ratio == null ? "" : '<div class="track"><div class="fill" style="width:'+ratio*100+'%"></div></div>')+"</article>"
+}
+el("run").textContent = "本地评测  /  "+new Date(data.created).toLocaleString("zh-CN",{hour12:false})
+el("intro").textContent = Object.keys(docs).length+" 份合成 PDF  ·  "+rows.length+" 道题  ·  "+
+  m.positive+" 道有依据，"+m.negative+" 道应拒答  ·  "+data.generator
+el("stats").innerHTML = [
+  card("混合检索 Recall@4",pct(m.hybrid.recall_at_4),"纯向量基线 "+pct(m.vector.recall_at_4),m.hybrid.recall_at_4),
+  card("引用页覆盖率",pct(m.citation_recall),"引用页与关键词均匹配 "+m.matched+" / "+m.positive,m.citation_recall),
+  card("正确拒答",m.refused+" / "+m.negative,"全部请求中有 "+m.errors+" 个失败",m.refused/m.negative),
+  card("完成耗时 P95",sec(m.total_ms.p95),"首段文字 P95 "+sec(m.first_ms.p95)+"<br>完成耗时中位数 "+sec(m.total_ms.p50))
+].join("")
+if (data.warnings.length) {
+  el("notes").hidden = false
+  el("notes").textContent = data.warnings.join("  ")
+}
+el("meta").textContent = "向量模型 "+data.embedding+"  ·  阈值 "+data.threshold+"  ·  题集 "+data.dataset.slice(0,12)+"  ·  镜像 "+data.image.slice(0,19)
+const group=el("group"), query=el("query"), buttons=[...document.querySelectorAll("nav button")]
+for (const name of new Set(rows.map(r=>r.group))) group.add(new Option(name,name))
+let mode=0
+function hits(list) {
+  return list.map(h=>esc(page(h.page))+" ("+h.score.toFixed(3)+")").join("<br>") || "无候选页"
+}
+function detail(r) {
+  const citations=(r.citations||[]).map(c=>"<blockquote><small>"+esc(page(c.page))+
+    (c.valid?" · 逐字核实":" · 核对失败")+"</small><p>"+esc(c.text)+"</p></blockquote>").join("")
+  const source=r.pages.map(key=>"<blockquote><small>"+esc(page(key))+"</small><p>"+
+    esc(docs[key[0]].pages[Number(key.slice(1))-1])+"</p></blockquote>").join("")
+  const missing=r.missing.length ? "<em>未命中 "+esc(r.missing.join("、"))+"</em>" : ""
+  return '<div class="detail"><div><b>实际回答</b><p>'+esc((r.answer||r.error||"").replace("**原文摘录**\n\n",""))+
+    '</p><b>实际引用</b>'+(citations||"无")+'<b>标注原文</b>'+(source||"预期拒答")+
+    (r.keywords.length?'<b>预期关键词</b><p>'+esc(r.keywords.join("、"))+'</p>'+missing:"")+
+    '</div><div><b>纯向量候选页与相似度</b>'+hits(r.vector)+'<b>混合检索候选页与相似度</b>'+hits(r.hybrid)+
+    '<b>响应时间</b>首段文字 '+sec(r.first_ms)+'　完成 '+sec(r.total_ms)+'</div></div>'
+}
+function render() {
+  const needle=query.value.trim().toLowerCase()
+  const list=rows.filter(r=>(!mode || (mode===1?!ok(r):improved(r)))&&(!group.value||r.group===group.value)
+    && (r.id+" "+r.question).toLowerCase().includes(needle))
+  el("count").textContent="显示 "+list.length+" / "+rows.length+" 题"
+  el("empty").hidden=!!list.length
+  el("rows").innerHTML=list.map(r=>'<details><summary class="row"><small>'+esc(r.id)+'</small><div>'+
+    esc(r.question)+'<small class="compact">向量 '+pct(r.vector_recall)+'　混合 '+pct(r.hybrid_recall)+'</small></div>'+
+    '<span class="full">'+pct(r.vector_recall)+'</span><span class="full">'+pct(r.hybrid_recall)+'</span>'+
+    '<span class="full">'+sec(r.total_ms)+'</span><div><span class="tag '+(ok(r)?"ok":"warn")+'">'+
+    esc(r.status)+'</span></div></summary>'+detail(r)+'</details>').join("")
+}
+buttons.forEach((b,i)=>b.onclick=()=>{
+  mode=i
+  buttons.forEach((v,j)=>v.setAttribute("aria-pressed",i===j))
+  render()
+})
+group.onchange=query.oninput=render
+render()
+</script></body></html>
