@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { TaskCenter, failureText, taskText } from "./task-center";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import Link from "next/link";
 import { Queue, checkFile, type QueueItem, FileFilters, initialFilters, filterFiles } from "./upload-tools";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -69,15 +70,23 @@ function Files({ id, selected }: { id: string; selected: string | null }) {
   const visible = filterFiles(docs.data ?? [], filters);
   const [uploaded, setUploaded] = useState("");
   const [filename, setFilename] = useState("");
-  const digest = useData<Digest>(uploaded ? path + "/" + uploaded + "/overview" : null);
+  const latest = docs.data?.find((d) => d.id === uploaded);
+  const digest = useData<Digest>(latest?.status === "ready" ? path + "/" + uploaded + "/overview" : null);
   const current = docs.data?.find((d) => d.id === selected);
   const processing = docs.data?.some((d) => d.status === "processing");
   useEffect(() => () => request.current?.abort(), []);
+  const refreshTasks = useEffectEvent(() => {
+    if (!docs.loading) docs.reload();
+  });
   useEffect(() => {
-    if (!processing) return;
-    const time = setTimeout(docs.reload, 2500);
-    return () => clearTimeout(time);
-  }, [processing, docs.reload]);
+    const refresh = () => refreshTasks();
+    const timer = processing ? setInterval(refresh, 1500) : undefined;
+    window.addEventListener("focus", refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [processing]);
   async function upload(files: File[]) {
     if (!files.length || busy) return;
     const batch = files.length > 1;
@@ -107,17 +116,16 @@ function Files({ id, selected }: { id: string; selected: string | null }) {
           report(i, "failed", reason);
           continue;
         }
-        setBusy("正在上传并解析 " + file.name);
+        setBusy("正在上传 " + file.name);
         report(i, "processing");
         try {
           const body = new FormData();
           body.set("file", file);
-          const saved = await api<Doc>(path, "POST", body, ctrl.signal);
+          const saved = await api<Doc>(path + "?background=true", "POST", body, ctrl.signal);
           report(i, "ready");
           if (!batch) {
             setUploaded(saved.id);
             setFilename(saved.filename);
-            done("文档已上传，首次提问时会自动建立索引。");
           }
         } catch (e) {
           if (ctrl.signal.aborted) return;
@@ -200,7 +208,11 @@ function Files({ id, selected }: { id: string; selected: string | null }) {
           {success}
         </div>
       )}
-      {uploaded && (
+      {docs.data && <TaskCenter docs={docs.data} reload={docs.reload} />}
+      {latest?.task === "completed" && (
+        <div className="success feedback" role="status"><Check size={16} />解析和索引已完成，可以提问了。</div>
+      )}
+      {latest?.status === "ready" && (
         <section className="upload-digest">
           {digest.error ? <Notice error={digest.error} retry={digest.reload} /> : digest.data ? (
             <>
@@ -218,7 +230,7 @@ function Files({ id, selected }: { id: string; selected: string | null }) {
           <h2>{filters.text || filters.format ? "已筛选 " + visible.length : "全部文档 " + (docs.data?.length ?? "")}</h2>
           {!!docs.data?.some((d) => d.status === "ready") && (
             <div className="row">
-              <button className="textbtn" disabled={!!busy} onClick={index}>
+              <button className="textbtn" disabled={!!busy || processing} title={processing ? "等待后台任务完成" : "检查并补齐索引"} onClick={index}>
                 更新索引
               </button>
               <Link href={"/chat?base=" + id}>
@@ -248,11 +260,12 @@ function Files({ id, selected }: { id: string; selected: string | null }) {
               <Link className="truncate" href={link + "&doc=" + d.id}>
                 <strong>{d.filename}</strong>
                 <small>
-                  {sizeOf(d.size_bytes)} · {isPdf(d.filename) ? d.page_count + " 页 · " + d.chunk_count + " 个片段" : d.page_count + " 段文字"}
+                  {sizeOf(d.size_bytes)} · {d.status !== "ready" ? taskText(d) : isPdf(d.filename)
+                    ? d.page_count + " 页 · " + d.chunk_count + " 个片段" : d.page_count + " 段文字"}
                 </small>
               </Link>
               <small className="wide">{dateOf(d.created_at)}</small>
-              <Status status={d.status} />
+              <Status status={d.status} task={d.task} />
               {d.status === "ready" && (
                 <Link className="textbtn wide" href={"/chat?base=" + id + "&doc=" + d.id}>
                   阅读与总结
@@ -308,9 +321,9 @@ function Preview({ doc, path, close }: { doc: Doc; path: string; close: () => vo
         {isPdf(doc.filename) ? doc.page_count + " 页 · " + doc.chunk_count + " 个片段" : doc.page_count + " 段文字"} · {sizeOf(doc.size_bytes)}
       </p>
       {doc.status === "failed" ? (
-        <Notice error="解析失败。请检查是否为加密、扫描或损坏的文件。" />
+        <Notice error={failureText(doc)} />
       ) : doc.status === "processing" ? (
-        <Busy label="正在解析…" />
+        <Busy label={taskText(doc) + (doc.chunk_count ? " · " + doc.indexed_chunks + " / " + doc.chunk_count : "")} />
       ) : page.error ? (
         <Notice error={page.error} retry={page.reload} />
       ) : !page.data ? (
@@ -327,7 +340,7 @@ function Preview({ doc, path, close }: { doc: Doc; path: string; close: () => vo
           ))}
         </div>
       )}
-      {doc.chunk_count > 10 && (
+      {doc.status === "ready" && doc.chunk_count > 10 && (
         <div className="row between">
           <button className="textbtn" disabled={!offset} onClick={() => change(offset - 10)}>
             上一组

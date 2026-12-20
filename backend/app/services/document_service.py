@@ -1,15 +1,16 @@
 from collections.abc import Sequence
+from hashlib import sha256
 from pathlib import PureWindowsPath
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, UploadFile
-from sqlalchemy import insert, select, update
+from sqlalchemy import func, insert, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.models import Document, DocumentChunk, KnowledgeBase
 from app.schemas.document import DocumentResponse
-from app.services.document_storage import remove_documents, store_document
+from app.services.document_storage import document_path, remove_documents, store_document
 from app.services.pdf_processing import PdfError, extract_pages, page_chunks
 
 
@@ -21,7 +22,7 @@ def _require_base(db: Session, owner_id: UUID, base_id: UUID, *, lock: bool = Fa
         KnowledgeBase.id == base_id, KnowledgeBase.owner_id == owner_id
     )
     if lock:
-        statement = statement.with_for_update(read=True)
+        statement = statement.with_for_update()
     if db.scalar(statement) is None:
         raise HTTPException(404, "Knowledge base not found")
 
@@ -83,22 +84,66 @@ def _read_document(upload: UploadFile) -> tuple[str, str, bytes]:
     return name, kind, data
 
 
+def prepare_chunks(document_id: UUID, data: bytes, kind: str):
+    pages = extract_pages(data) if kind == "pdf" else extract_pages(data, kind)
+    chunks = [
+        {"document_id": document_id, "chunk_index": index, "page_number": page, "content": text}
+        for index, (page, text) in enumerate(page_chunks(pages))
+    ]
+    if not chunks:
+        raise PdfError("No readable text.")
+    return len(pages), chunks
+
+
+def duplicate(db: Session, base_id: UUID, digest: str, data: bytes):
+    match = db.scalar(select(Document).where(Document.knowledge_base_id == base_id,
+                                             Document.content_sha256 == digest))
+    if match:
+        return match
+    # Files from before this migration have no hash. Only inspect equal-sized
+    # originals in this library. No bulk rewrite of pre-existing duplicates.
+    legacy = db.scalars(select(Document).where(Document.knowledge_base_id == base_id,
+                       Document.content_sha256.is_(None), Document.size_bytes == len(data)))
+    for doc in legacy:
+        try:
+            with document_path(doc.id, doc.filename.rsplit(".", 1)[-1].lower()).open("rb") as f:
+                if f.read(len(data) + 1) == data:
+                    return doc
+        except FileNotFoundError:
+            continue
+        except OSError:
+            raise HTTPException(503, "Could not verify stored document") from None
+    return None
+
+
 def upload_document(
-    db: Session, owner_id: UUID, base_id: UUID, upload: UploadFile
+    db: Session, owner_id: UUID, base_id: UUID, upload: UploadFile, *, background: bool = False
 ) -> DocumentResponse:
-    _require_base(db, owner_id, base_id, lock=True)
+    _require_base(db, owner_id, base_id)
     name, kind, data = _read_document(upload)
+    digest = sha256(data).hexdigest()
+    # Serialize the short check-and-store step across concurrent uploads to one library.
+    _require_base(db, owner_id, base_id, lock=True)
+    existing = duplicate(db, base_id, digest, data)
+    if existing:
+        raise HTTPException(409, {"code": "duplicate", "document_id": str(existing.id), "filename": existing.filename})
     document_id = uuid4()
     document = Document(
-        id=document_id, knowledge_base_id=base_id, filename=name, size_bytes=len(data)
+        id=document_id, knowledge_base_id=base_id, filename=name, size_bytes=len(data),
+        content_sha256=digest, task="queued" if background else None,
+        task_due=func.now() if background else None,
     )
     # Publish processing status before parsing, releasing the database connection.
     with store_document(document_id, kind, data):
         db.add(document)
+        db.flush()
+        result = DocumentResponse.model_validate(document)
         db.commit()
+    if background:
+        return result
 
     try:
-        pages = extract_pages(data) if kind == "pdf" else extract_pages(data, kind)
+        page_count, chunks = prepare_chunks(document_id, data, kind)
     except PdfError as exc:
         document = get_document(db, owner_id, base_id, document_id, lock=True)
         document.status = "failed"
@@ -109,12 +154,8 @@ def upload_document(
     try:
         # A concurrent delete may have removed the document while the worker ran.
         document = get_document(db, owner_id, base_id, document_id, lock=True)
-        chunks = [
-            {"document_id": document_id, "chunk_index": index, "page_number": page, "content": text}
-            for index, (page, text) in enumerate(page_chunks(pages))
-        ]
         db.execute(insert(DocumentChunk), chunks)
-        document.page_count = len(pages)
+        document.page_count = page_count
         document.chunk_count = len(chunks)
         document.status = "ready"
         db.flush()

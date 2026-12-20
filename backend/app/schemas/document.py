@@ -13,6 +13,9 @@ class DocumentResponse(BaseModel):
     filename: str
     size_bytes: int
     status: Literal["processing", "ready", "failed"]
+    task: Literal["queued", "parsing", "indexing", "retry_wait", "failed", "cancelled", "completed"] | None
+    indexed_chunks: int
+    retry_count: int
     error_message: str | None
     page_count: int
     chunk_count: int

@@ -167,6 +167,37 @@ const email = "reader-" + Date.now() + "@example.com",
     });
     await txt("已就绪").waitFor({ timeout: 60000 });
     await p.locator(".upload-digest strong").waitFor();
+    await file.setInputFiles({ name: "同一份.pdf", mimeType: "application/pdf", buffer: fs.readFileSync("policy.pdf") });
+    await txt("相同内容已存在于「借阅手册.pdf」，无需重复上传。").waitFor();
+    assert.equal(await p.locator(".documents .list-item").count(), 1);
+    const bigFile = "进度样例.txt";
+    await file.setInputFiles({ name: bigFile, mimeType: "text/plain",
+      buffer: Buffer.from("本段是任务进度测试文本，用于检查后台分批索引和断点恢复。".repeat(2200)) });
+    const meter = p.locator(".task-center progress");
+    await meter.waitFor({ timeout: 45000 });
+    await shot("documents-progress");
+    await btn("取消处理 " + bigFile).click();
+    await btn("恢复处理 " + bigFile).waitFor();
+    await p.reload();
+    await btn("恢复处理 " + bigFile).click();
+    await meter.waitFor({ timeout: 45000 });
+    await btn("删除 " + bigFile).click();
+    await btn("确认删除").click();
+    await btn("删除 " + bigFile).waitFor({state:"hidden"});
+    console.log("Long upload, real progress, cancel, reload, resume and deletion during indexing OK");
+    await file.setInputFiles({ name: "空白.txt", mimeType: "text/plain", buffer: Buffer.from("   ") });
+    await btn("重试 空白.txt").waitFor();
+    const retried = p.waitForResponse((r) => r.url().endsWith("/task?action=retry") && r.status() === 200);
+    await btn("重试 空白.txt").click();
+    await retried;
+    await p.reload();
+    await btn("重试 空白.txt").waitFor();
+    await shot("documents-retry");
+    await mobile("documents-retry");
+    await btn("删除 空白.txt").click();
+    await btn("确认删除").click();
+    await btn("重试 空白.txt").waitFor({ state: "hidden" });
+    console.log("Duplicate rejected, failed task persisted across refresh and manual retry OK");
     await shot("documents");
     await mobile("documents");
     await txt("借阅手册.pdf").click();
@@ -369,7 +400,7 @@ const email = "reader-" + Date.now() + "@example.com",
       ["新规.md", "text/markdown", Buffer.from("# 图书借阅\n试用期员工的借阅期限为 42 天。\n请按时归还。")],
     ];
     // Hold a simulated failure on the first file. Stopping must prevent the second POST.
-    const uploads = /\/gateway\/knowledge-bases\/[^/]+\/documents$/;
+    const uploads = /\/gateway\/knowledge-bases\/[^/]+\/documents\?background=true$/;
     let release;
     const hold = new Promise((resolve) => { release = resolve; });
     let posted = 0;
@@ -397,6 +428,16 @@ const email = "reader-" + Date.now() + "@example.com",
     await shot("documents-batch");
     await mobile("documents-batch");
     await btn("收起上传队列").click();
+    await p.reload();
+    const toggleTasks = p.locator(".task-toggle");
+    await toggleTasks.waitFor();
+    if (await toggleTasks.getAttribute("aria-expanded") === "false") await toggleTasks.click();
+    await p.locator(".documents .status.ready").nth(3).waitFor({timeout: 90000});
+    if (await toggleTasks.getAttribute("aria-expanded") === "false") await toggleTasks.click();
+    await p.locator(".task-center li[data-state=completed]").nth(3).waitFor();
+    await shot("documents-completed");
+    await mobile("documents-completed");
+    console.log("Background indexing survived leaving the upload page OK");
     await p.getByLabel("文档格式").selectOption("docx");
     assert.equal(await p.locator(".documents .list-item").count(), 1);
     await p.getByRole("searchbox", { name: "搜索文档" }).fill("不存在");

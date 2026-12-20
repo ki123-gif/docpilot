@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, UniqueConstraint, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -11,6 +11,11 @@ from app.db.base import Base
 class Document(Base):
     __tablename__ = "documents"
     __table_args__ = (
+        UniqueConstraint("knowledge_base_id", "content_sha256", name="uq_document_content"),
+        Index("ix_documents_task_due", "task_due", "id", postgresql_where=text("task_due IS NOT NULL")),
+        CheckConstraint("task IN ('queued','parsing','indexing','retry_wait','failed','cancelled','completed')",
+                        name="ck_document_task"),
+        CheckConstraint("indexed_chunks BETWEEN 0 AND chunk_count AND retry_count >= 0", name="ck_document_progress"),
         Index("ix_documents_kb_created", "knowledge_base_id", "created_at", "id"),
         CheckConstraint("status IN ('processing', 'ready', 'failed')", name="ck_document_status"),
     )
@@ -21,6 +26,13 @@ class Document(Base):
     )
     filename: Mapped[str] = mapped_column(String(255))
     size_bytes: Mapped[int]
+    content_sha256: Mapped[str | None] = mapped_column(String(64))
+    task: Mapped[str | None] = mapped_column(String(16))
+    task_due: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    task_token: Mapped[uuid.UUID | None]
+    task_space: Mapped[str | None] = mapped_column(String(64))
+    indexed_chunks: Mapped[int] = mapped_column(default=0, server_default="0")
+    retry_count: Mapped[int] = mapped_column(default=0, server_default="0")
     status: Mapped[str] = mapped_column(String(16), default="processing")
     error_message: Mapped[str | None] = mapped_column(String(255))
     page_count: Mapped[int] = mapped_column(default=0)

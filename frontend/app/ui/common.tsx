@@ -183,7 +183,12 @@ export function BaseSelect({
     </label>
   );
 }
-export function Status({ status }: { status: Doc["status"] }) {
+export function Status({ status, task }: { status: Doc["status"]; task?: Doc["task"] }) {
+  if (task === "cancelled") return <span className="status cancelled">已取消</span>;
+  if (task === "retry_wait") return <span className="status processing">等待重试</span>;
+  if (task === "queued") return <span className="status processing">已排队</span>;
+  if (task === "indexing") return <span className="status processing">索引中</span>;
+  if (task === "failed") return <span className="status failed">处理失败</span>;
   return (
     <span className={"status " + status}>
       {{ ready: "已就绪", processing: "解析中", failed: "解析失败" }[status]}

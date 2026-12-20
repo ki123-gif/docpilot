@@ -13,6 +13,9 @@ export type Doc = {
   filename: string;
   knowledge_base_id: string;
   size_bytes: number;
+  task: "queued" | "parsing" | "indexing" | "retry_wait" | "failed" | "cancelled" | "completed" | null;
+  indexed_chunks: number;
+  retry_count: number;
   status: "ready" | "processing" | "failed";
   error_message: string | null;
   page_count: number;
@@ -97,12 +100,15 @@ function errorText(code: number, path: string, detail?: unknown) {
   if (detail === "DeepSeek service unavailable") return "DeepSeek 服务暂不可用，请稍后再试。";
   if (code === 401) return path === "/auth/login" ? "邮箱或密码不正确。" : "登录已过期，请重新登录。";
   if (code === 404) return "这项内容已删除或你没有访问权限。";
+  if (code === 409 && typeof detail === "object" && detail && "code" in detail && detail.code === "duplicate"
+      && "filename" in detail && typeof detail.filename === "string")
+    return "相同内容已存在于「" + detail.filename + "」，无需重复上传。";
   if (code === 409)
     return path === "/auth/register" ? "此邮箱已注册，请直接登录。" : "内容已发生变化，请刷新后重试。";
   if (code === 413) return "文件大小不能超过 10 MB。";
   if (code === 415) return "请检查文件格式，支持 PDF、DOCX、TXT 和 Markdown。";
   if (code === 422)
-    return path.endsWith("documents")
+    return path.split("?")[0].endsWith("documents")
       ? "无法读取文字。请检查文件是否损坏、加密或仅含图片，文本可另存为 UTF-8。"
       : path === "/auth/register"
         ? "请检查邮箱格式和密码长度。"

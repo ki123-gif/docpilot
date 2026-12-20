@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
@@ -8,7 +8,7 @@ from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.document import ChunkResponse, Digest, DocumentResponse, Synthesis
-from app.services import model_client, reading_service
+from app.services import document_worker, model_client, reading_service
 from app.services.document_storage import pdf_path
 from app.services import document_service as service
 
@@ -24,6 +24,7 @@ Limit = Annotated[int, Query(ge=1, le=100)]
     "",
     response_model=DocumentResponse,
     status_code=status.HTTP_201_CREATED,
+    responses={202: {"model": DocumentResponse, "description": "Stored and queued"}},
     max_body_size=service.MAX_FILE_BYTES + 64 * 1024,
     form_limits={"max_files": 1, "max_fields": 0},
 )
@@ -32,9 +33,21 @@ def upload_document(
     file: Annotated[UploadFile, File(description="Text PDF (up to 300 pages), DOCX, TXT or Markdown, up to 10 MiB")],
     user: CurrentUser,
     db: Database,
+    response: Response,
+    background: bool = False,
 ):
-    """Extract text synchronously. A processing failure returns 422 with the failed document ID."""
-    return service.upload_document(db, user.id, knowledge_base_id, file)
+    """Use background=true for durable parsing and indexing. Duplicate content returns 409."""
+    result = service.upload_document(db, user.id, knowledge_base_id, file, background=background)
+    if background:
+        response.status_code = status.HTTP_202_ACCEPTED
+    return result
+
+
+@router.post("/{document_id}/task", response_model=DocumentResponse)
+def control_task(knowledge_base_id: UUID, document_id: UUID, action: Literal["cancel", "retry"],
+                 user: CurrentUser, db: Database):
+    """Cancel pending work or resume a failed/cancelled upload from the last committed batch."""
+    return document_worker.control(db, user.id, knowledge_base_id, document_id, action)
 
 
 @router.get("", response_model=list[DocumentResponse])

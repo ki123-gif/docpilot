@@ -10,10 +10,12 @@ from app.api.v1.notebook import router as notebook_router
 from app.api.v1.overview import router as overview_router
 from app.api.v1.rag import router as rag_router
 
+from .services.document_worker import lifespan
 from .core.request_logging import RequestLogging
 from .db.session import get_engine
 
 app = FastAPI(
+    lifespan=lifespan,
     title="DocPilot API",
     description="AI Knowledge Base Platform",
     version="0.1.0",

@@ -108,7 +108,7 @@ function Dashboard() {
                 <strong>{d.filename}</strong>
                 <small>{library(d.knowledge_base_id)}</small>
               </span>
-              <Status status={d.status} />
+              <Status status={d.status} task={d.task} />
             </Link>
           ))}
           {!data.document_count && (

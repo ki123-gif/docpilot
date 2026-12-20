@@ -4,6 +4,12 @@
 
 需要使用云端模型时，请先启动本机部署，再按 [DeepSeek 切换与回退](../docs/deepseek.md) 操作。默认配置保留本地推理，云端覆盖文件只给 API 容器增加出站网络和密钥挂载。
 
+## 后台任务运维
+
+Web 上传的任务状态和进度保存在 `documents`，原件仍在文档卷。启动 API 前须执行数据库迁移。备份流程在停写阶段同时暂停工作线程，恢复时任务会按原有进度重新领取。同步上传仍可用于接口兼容和诊断。
+
+已构建镜像并准备好本地模型后，运行 `python deploy/check_tasks.py`。脚本使用独立的临时 Compose 项目，关闭该项目的向量服务，发起同内容并发上传，取消一个任务，重启临时 API，再检查两个任务的恢复和向量进度。演练结束后只清理临时项目。
+
 ## 从干净的工作副本启动
 
 仓库不带模型文件。将 [Qwen3-0.6B Q8_0](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/blob/main/Qwen3-0.6B-Q8_0.gguf) 与 [Qwen3-Embedding-0.6B Q8_0](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF/blob/main/Qwen3-Embedding-0.6B-Q8_0.gguf) 下载到 `backend/storage/models`，核对下面的 SHA-256。已有文件且摘要匹配时可以直接使用。不要把权重、用户上传物或凭证放入版本控制。

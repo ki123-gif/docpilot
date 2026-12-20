@@ -8,7 +8,7 @@ export type QueueItem = {
 };
 
 const status = {
-  waiting: ["等待中", Clock3], processing: ["解析中", LoaderCircle], ready: ["完成", CheckCircle2],
+  waiting: ["等待中", Clock3], processing: ["上传中", LoaderCircle], ready: ["已上传", CheckCircle2],
   failed: ["失败", CircleAlert], skipped: ["已跳过", Clock3],
 } as const;
 
@@ -32,6 +32,7 @@ export function Queue({ items, stop, dismiss, stopping }: {
           {stopping ? "当前文件完成后停止" : waiting ? "停止后续上传" : "最后一份"}
         </button> : <button className="icon" aria-label="收起上传队列" onClick={dismiss}><X /></button>}
       </div>
+      {running && <p>请保持页面打开，等待文件传输完成。</p>}
       <progress value={finished} max={total} aria-label="已处理文件数" />
       <ul>
         {items.map(({ name, state, reason }, i) => {

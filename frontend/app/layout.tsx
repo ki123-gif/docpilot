@@ -8,6 +8,7 @@ import "./chat/conversation.css";
 import "./chat/multi.css";
 import "./interactions.css";
 import "./notebook.css";
+import "./documents/tasks.css";
 
 export const metadata: Metadata = {
   title: "DocPilot · 智能知识库",

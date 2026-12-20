@@ -2,7 +2,7 @@
 
 [返回首页](../README.md) · [OpenAPI 3.1 定义](openapi.json) · [逐接口验收脚本](../deploy/e2e/api.py)
 
-当前 FastAPI 应用声明了 **25 条路径、37 个操作**。下表使用后端路径。开发模式可打开 [Swagger UI](http://127.0.0.1:8001/docs)。独立 Docker 部署仅发布 HTTPS 入口，API 在容器内监听 8001。
+当前 FastAPI 应用声明了 **26 条路径、38 个操作**。下表使用后端路径。开发模式可打开 [Swagger UI](http://127.0.0.1:8001/docs)。独立 Docker 部署仅发布 HTTPS 入口，API 在容器内监听 8001。
 
 ## 先选调用方式
 
@@ -25,7 +25,7 @@ C = K/conversations/{conversation_id}
 
 1. 用邮箱注册。登录使用 `application/x-www-form-urlencoded`，把邮箱放进 `username` 字段。默认访问令牌有效期为 30 分钟。
 2. 创建知识库，保存返回的 `id`。向 `K/documents` 提交 `multipart/form-data`，唯一文件字段为 `file`。可以使用 [两页示例手册](demo/borrowing-guide.pdf)。
-3. 读取 `D/chunks` 检查页码。重复调用 `POST K/index`，直到 `remaining` 为 0。`ready` 代表文档解析完成，向量可能仍待建立。
+3. 同步上传返回 201 后，可重复调用 `POST K/index` 直到 `remaining` 为 0。网页使用 `?background=true` 接收 202，此时通过 `GET D` 查看进度，`task=completed` 表示解析和向量索引都已完成。
 4. 用同一问题调用 `K/search` 和 `K/ask`，先看检索到的候选原文，再看回答实际引用的摘录。需要保留历史时，先创建对话，再向 `C/messages` 或 `C/messages/stream` 提问。
 
 ```json
@@ -75,6 +75,9 @@ C = K/conversations/{conversation_id}
 | `PATCH K` | 200 | 至少提交 `name`、`description` 之一，可用 null 清空描述 |
 | `DELETE K` | 204 | 删除该库、文档原件、文本块、对话和消息 |
 | `POST K/documents` | 201 | 单份 PDF、DOCX、TXT、MD 或 Markdown。最大 10 MiB，PDF 最多 300 页，提取后最多 200 万字符 |
+| `POST K/documents?background=true` | 202 | 与同步上传使用相同的文件字段。原件和任务入库后立即返回文档对象 |
+| `POST D/task?action=cancel` | 200 | 取消处理中或等待中的任务，保留原件和已提交的进度 |
+| `POST D/task?action=retry` | 200 | 重新排队处理失败或取消的文档，返回更新后的对象 |
 | `GET K/documents` | 200 | 文档列表和处理状态 |
 | `GET D` | 200 | 文档元数据、页数或段数、文本块数和错误信息 |
 | `GET D/chunks` | 200 | 文本块、原始页码或段号和块序号 |
@@ -84,6 +87,10 @@ C = K/conversations/{conversation_id}
 | `DELETE D` | 204 | 删除原件及文本块，历史消息中的引用快照保留 |
 
 PDF 的 `page_number` 从 1 开始，保留原页码。其余格式以最多 800 字符为一段，在后段优先按换行和句末拆分，`page_number` 从 1 开始表示正文段号，`page_count` 表示段数。用 `GET D/chunks?offset=N&limit=1` 获取第 N+1 段。DOCX 提取主文档正文和表格，主 XML 最大 16 MiB，不加载外部资源。
+
+文档的 `task` 在旧数据和同步上传时可为空。后台任务流转为 `queued` → `parsing` → `indexing` → `completed`。临时失败进入 `retry_wait`，`retry_count` 表示本批次已安排的重试次数。`indexed_chunks` 是已提交的向量数。解析阶段尚无总片段数。终态 `failed` 与 `cancelled` 在旧版 `status` 字段中都表现为 `failed`，请用 `task` 区分。后台文档仅在完成后进入检索。
+
+重复上传返回 409，`detail.code` 为 `duplicate`，`detail.document_id` 和 `detail.filename` 指向本库已有文档。任务状态不允许操作时返回 409，先刷新。操作其他账号文档返回 404。
 
 ### 检索与问答
 

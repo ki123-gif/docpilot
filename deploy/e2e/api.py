@@ -4,6 +4,7 @@ import json
 import re
 import secrets
 import sys
+import time
 from uuid import uuid4
 
 import httpx2
@@ -66,6 +67,19 @@ def verify(sample):
     overview = call("GET", doc + "/overview")
     assert overview["readable_pages"] == 2 and len(overview["questions"]) >= 3
     assert call("POST", doc + "/synthesis", params={"generation": "local"})["summary"]
+    queued = call("POST", docs, 202, files={"file": ("empty.txt", b"   ", "text/plain")},
+                  params={"background": "true"})
+    queued_path = docs + "/" + queued["id"]
+    for _ in range(120):
+        if call("GET", queued_path)["task"] == "failed":
+            break
+        time.sleep(.25)
+    else:
+        raise RuntimeError("Worker did not process upload")
+    assert call("POST", queued_path + "/task", params={"action": "retry"})["task"] == "queued"
+    call("DELETE", queued_path, 204)
+    call("POST", docs, 409, files={"file": pdf}, params={"background": "true"})
+    print("PASS: real background parse failure, retry and duplicate protection")
     print("PASS: private PDF, local digest and model synthesis")
     chunks = call("GET", doc + "/chunks")
     assert len(chunks) == 2 and quote in chunks[1]["content"]
