@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { CheckCircle2, ChevronDown, Clock3, CircleAlert, CirclePause, Layers3, LoaderCircle, RotateCw, X } from "lucide-react";
-import { api, kb, problem, type Doc } from "../lib/api";
+import { api, kb, problem, isImage, type Doc } from "../lib/api";
 import { Notice } from "../ui/common";
 
 export function taskText(doc: Doc) {
   switch (doc.task) {
     case "queued": return "等待处理";
-    case "parsing": return "正在提取文字";
+    case "parsing": return isImage(doc.filename) ? "正在识别图片文字" : "正在提取文字";
     case "indexing": return "正在建立索引";
     case "retry_wait": return "等待自动重试 · 第 " + doc.retry_count + " 次";
     case "cancelled": return "已取消";
@@ -18,7 +18,12 @@ export function taskText(doc: Doc) {
 export function failureText(doc: Doc) {
   const message = doc.error_message ?? "";
   if (doc.task === "cancelled") return "处理已取消，原件仍保留。可在任务中心恢复。";
-  if (message.includes("OCR")) return "文件没有可提取的文字，请使用文字版 PDF。";
+  if (message.includes("20 scanned pages")) return "每份 PDF 最多识别 20 个扫描页，请拆分后上传。";
+  if (message.includes("OCR image dimensions")) return "请上传单帧图片，最多 2400 万像素，长边不超过 16000 像素。";
+  if (message.includes("OCR unavailable")) return "本地 OCR 服务暂不可用，请在服务恢复后重试。";
+  if (message.includes("OCR timed out")) return "文字识别超时，请拆分扫描件或缩小图片后重试。";
+  if (message.includes("OCR found no")) return "未识别出文字，请上传清晰、正向的中英文扫描件。";
+  if (message.includes("OCR")) return "无法识别图片，请检查文件是否完整、格式是否正确。";
   if (message.includes("assword") || message.includes("encrypted")) return "请先解除文档加密，再重新上传。";
   if (message.includes("300")) return "PDF 超过 300 页，请拆分后上传。";
   if (message.includes("text limit") || message.includes("too large")) return "文字或文件内容超限，请拆分后重新上传。";

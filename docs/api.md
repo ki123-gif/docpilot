@@ -2,7 +2,7 @@
 
 [返回首页](../README.md) · [OpenAPI 3.1 定义](openapi.json) · [逐接口验收脚本](../deploy/e2e/api.py)
 
-当前 FastAPI 应用声明了 **26 条路径、38 个操作**。下表使用后端路径。开发模式可打开 [Swagger UI](http://127.0.0.1:8001/docs)。独立 Docker 部署仅发布 HTTPS 入口，API 在容器内监听 8001。
+当前 FastAPI 应用声明了 **27 条路径、39 个操作**。下表使用后端路径。开发模式可打开 [Swagger UI](http://127.0.0.1:8001/docs)。独立 Docker 部署仅发布 HTTPS 入口，API 在容器内监听 8001。
 
 ## 先选调用方式
 
@@ -74,17 +74,22 @@ C = K/conversations/{conversation_id}
 | `GET K` | 200 | 知识库详情 |
 | `PATCH K` | 200 | 至少提交 `name`、`description` 之一，可用 null 清空描述 |
 | `DELETE K` | 204 | 删除该库、文档原件、文本块、对话和消息 |
-| `POST K/documents` | 201 | 单份 PDF、DOCX、TXT、MD 或 Markdown。最大 10 MiB，PDF 最多 300 页，提取后最多 200 万字符 |
+| `POST K/documents` | 201 | 单份 PDF、DOCX、TXT、MD、Markdown、PNG 或 JPEG（含 JPG）。最大 10 MiB，PDF 最多 300 页，提取后最多 200 万字符 |
 | `POST K/documents?background=true` | 202 | 与同步上传使用相同的文件字段。原件和任务入库后立即返回文档对象 |
 | `POST D/task?action=cancel` | 200 | 取消处理中或等待中的任务，保留原件和已提交的进度 |
 | `POST D/task?action=retry` | 200 | 重新排队处理失败或取消的文档，返回更新后的对象 |
 | `GET K/documents` | 200 | 文档列表和处理状态 |
 | `GET D` | 200 | 文档元数据、页数或段数、文本块数和错误信息 |
-| `GET D/chunks` | 200 | 文本块、原始页码或段号和块序号 |
+| `GET D/chunks` | 200 | 文本块、原始页码或段号和块序号。可用 `page_number`（从 1 起）先按页或段筛选，再用 `offset` 和 `limit` 分页 |
 | `GET D/pdf` | 200 | 仅限本人已就绪的 PDF，其余格式返回 404。返回 `application/pdf`，禁止缓存 |
+| `GET D/image` | 200 | 本人已就绪的 PNG 或 JPEG 原图，返回 `image/png` 或 `image/jpeg`，禁止缓存。未就绪返回 409，其他格式或非本人资源返回 404 |
 | `GET D/overview` | 200 | 本地摘要、分布在全文的要点、识别出的章节标题、最多 5 个推荐问题，主题会在摘录中核对，无模型请求 |
 | `POST D/synthesis?generation=local` | 200 | 按当前模型提炼摘录并生成问题。将 `generation` 替换为当前模型标识，不一致返回 409 |
 | `DELETE D` | 204 | 删除原件及文本块，历史消息中的引用快照保留 |
+
+Docker 部署提供本地简体中文和英文 OCR。PNG、JPG、JPEG 须为单帧，最多 2400 万像素且长边不超过 16000 像素。每份 PDF 最多 20 个无文字且含图像的页面可送识别，超过上限将导致整份解析失败。普通空白页不占识别名额。
+
+文档响应的 `ocr_pages` 只记录成功识别出文字的物理页号。例如第一页有原生文字、第二页空白、第三页是扫描件时返回 `[3]`，通过 `GET D/chunks?page_number=3` 查阅识别文字。图片返回 `[1]`，其引用仍按提取后的段号定位。旧文档及未使用 OCR 的文件返回 `[]`。
 
 PDF 的 `page_number` 从 1 开始，保留原页码。其余格式以最多 800 字符为一段，在后段优先按换行和句末拆分，`page_number` 从 1 开始表示正文段号，`page_count` 表示段数。用 `GET D/chunks?offset=N&limit=1` 获取第 N+1 段。DOCX 提取主文档正文和表格，主 XML 最大 16 MiB，不加载外部资源。
 

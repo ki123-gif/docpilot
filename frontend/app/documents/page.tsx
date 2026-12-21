@@ -164,7 +164,7 @@ function Files({ id, selected }: { id: string; selected: string | null }) {
         multiple
         disabled={!!busy}
         aria-label="选择文档"
-        accept=".pdf,.docx,.txt,.md,.markdown"
+        accept=".pdf,.docx,.txt,.md,.markdown,.png,.jpg,.jpeg"
         hidden
         onChange={(e) => {
           void upload(Array.from(e.target.files ?? []));
@@ -195,7 +195,7 @@ function Files({ id, selected }: { id: string; selected: string | null }) {
           <>
             <CloudUpload size={32} />
             <strong>{drag ? "松开即可上传" : "点击选择或拖入多份文档"}</strong>
-            <small>文字版 PDF（最多 300 页）、Word（.docx）、TXT、Markdown · 每份最多 10 MB</small>
+            <small>PDF、Word（.docx）、TXT、Markdown、PNG、JPEG · 每份最多 10 MB<br />PDF 最多 300 页，其中最多 20 页可做本地 OCR</small>
           </>
         )}
       </button>
@@ -262,6 +262,7 @@ function Files({ id, selected }: { id: string; selected: string | null }) {
                 <small>
                   {sizeOf(d.size_bytes)} · {d.status !== "ready" ? taskText(d) : isPdf(d.filename)
                     ? d.page_count + " 页 · " + d.chunk_count + " 个片段" : d.page_count + " 段文字"}
+                  {!!d.ocr_pages?.length && (isPdf(d.filename) ? " · OCR " + d.ocr_pages.length + " 页" : " · 本地 OCR")}
                 </small>
               </Link>
               <small className="wide">{dateOf(d.created_at)}</small>
@@ -320,6 +321,8 @@ function Preview({ doc, path, close }: { doc: Doc; path: string; close: () => vo
       <p className="meta">
         {isPdf(doc.filename) ? doc.page_count + " 页 · " + doc.chunk_count + " 个片段" : doc.page_count + " 段文字"} · {sizeOf(doc.size_bytes)}
       </p>
+      {!!doc.ocr_pages?.length && <p className="meta">本地 OCR{isPdf(doc.filename) &&
+        " · 第 " + doc.ocr_pages.join("、") + " 页"} · 数字和专有名词请核对原件</p>}
       {doc.status === "failed" ? (
         <Notice error={failureText(doc)} />
       ) : doc.status === "processing" ? (

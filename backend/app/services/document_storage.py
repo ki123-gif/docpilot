@@ -12,7 +12,7 @@ from app.core.config import get_settings
 logger = logging.getLogger(__name__)
 
 
-FORMATS = {"pdf", "docx", "txt", "md", "markdown"}
+FORMATS = {"pdf", "docx", "txt", "md", "markdown", "png", "jpg", "jpeg"}
 
 
 def document_path(document_id: UUID, kind: str) -> Path:

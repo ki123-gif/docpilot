@@ -108,6 +108,27 @@ services:
       --host 0.0.0.0 --port 8080 --no-ui --parallel 1 --threads 4 --no-warmup
       --log-disable --ctx-size 8192 --reasoning off
 
+  ocr:
+    <<: *common
+    image: docpilot-stack-ocr:local
+    build: ./ocr
+    pull_policy: never
+    restart: unless-stopped
+    networks: [inference]
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    mem_limit: 768m
+    pids_limit: 48
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "/usr/bin/python3", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/health', timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 15s
+      start_interval: 2s
+
   api:
     <<: *backend
     build:
@@ -119,6 +140,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      ocr:
+        condition: service_healthy
       embed:
         condition: service_healthy
       llm:

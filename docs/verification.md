@@ -89,7 +89,7 @@
 | --- | --- |
 | frontend | Node 24 安装锁定依赖，生成 Next.js 路由类型，执行 TypeScript 和 ESLint |
 | backend | Python 3.14 检查依赖，启动临时 PostgreSQL 17 + pgvector，执行全部迁移和离线 pytest |
-| images | 检查 Git 跟踪路径和两个配置模板，验证 Compose 配置，构建 API 和 Web 生产镜像 |
+| images | 检查 Git 跟踪路径和两个配置模板，验证 Compose 配置，构建 API、OCR 和 Web 生产镜像 |
 
 在仓库根目录使用 PowerShell。需要已安装开发依赖的 Python 环境、Docker Linux 容器和 Node 24。后端脚本将源文件复制到临时目录，随机生成测试密码，只绑定回环地址的临时端口，完成后停止并移除测试容器。无需准备开发数据库、模型权重或 DeepSeek 密钥。
 
@@ -105,6 +105,7 @@ npm run lint -- app scripts --max-warnings=0
 Pop-Location
 docker compose -p docpilot-ci --env-file deploy/stack.env.example -f deploy/compose.yaml config --quiet
 docker build -t docpilot-api:ci backend
+docker build -t docpilot-ocr:ci deploy/ocr
 docker build -t docpilot-web:ci frontend
 ```
 
@@ -128,9 +129,16 @@ docker build -t docpilot-web:ci frontend
 - `deploy/check_tasks.py` 在一次性项目中让向量服务离线，并发提交相同文件，一次返回 202，另一次返回 409。另一份不同的文件也进入任务队列。取消其中一项，退出客户端并重启 API。取消状态保留，恢复该任务后两项均完成索引，片段数量一致。
 - 隔离 Chrome 在 79 个片段的 TXT 任务上实际操作取消、刷新、恢复和处理中删除。另测空白文档失败后重试、四种格式自动索引、文档筛选与移动端显示。备份恢复验证保留文档、向量、对话、收藏与笔记。升级前的备份另在临时卷从 `d1905b34a781` 完成迁移到 `f42c08b571ae`。
 
+## 2026-12-21 · 图片和扫描 PDF
+
+- `deploy/test_backend.py` 从空库迁移至 `a5d794ca0911`。116 项通过，9 项本地模型测试跳过。覆盖图片签名、原图权限、物理页码、空白页、按页查询和 OCR 页数限制。
+- `deploy/check_api.py` 使用合成中英文印刷体，调用真实 Tesseract 和本地模型。验证 27 条路径的 39 个操作，包括 PNG、JPEG、扫描 PDF 和混合 PDF。第一页保留原生文字，第二页空白，提问命中第三页扫描文字并返回第 3 页引用。
+- Chrome 验证图片筛选、原图放大与缩小、扫描页文字展开、划词填入草稿，以及 390 和 1370 像素宽度下的布局。独立恢复验证 6 份原件的校验值及 8 个文本块和向量、2 条对话、8 条消息、2 条收藏或笔记。
+- 另用升级前的备份在空卷演练从 `f42c08b571ae` 升级。上述合成样本只验证功能，无法据此推算真实扫描件识别准确率。
+
 ## 复验顺序
 
-在仓库根目录使用 PowerShell。前两条独立验收命令需要已构建的镜像。浏览器回归另需 Chrome、Node.js、Playwright Core 和 ReportLab，依赖安装见[运维说明](../deploy/README.md)。
+在仓库根目录使用 PowerShell。前两条独立验收命令需要已构建的镜像。浏览器回归另需 Chrome、Node.js、Playwright Core、Pillow 和 ReportLab，依赖安装见[运维说明](../deploy/README.md)。
 
 ```powershell
 $python = ".\backend\.venv\Scripts\python.exe"

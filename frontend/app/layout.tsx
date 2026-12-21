@@ -12,7 +12,7 @@ import "./documents/tasks.css";
 
 export const metadata: Metadata = {
   title: "DocPilot · 智能知识库",
-  description: "管理 PDF、Word、TXT 和 Markdown 文档，基于原文提问并查看引用。",
+  description: "管理 PDF、Word、TXT、Markdown 和图片，基于原文提问并查看引用。",
 };
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

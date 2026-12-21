@@ -16,7 +16,7 @@ export function SelectionBar({ doc, page, busy, draft, ask }: {
       const sel = window.getSelection();
       if (!root || !sel?.rangeCount || sel.isCollapsed) return;
       const range = sel.getRangeAt(0);
-      const inside = Array.from(root.querySelectorAll(".pdf-text, .text-viewport article"))
+      const inside = Array.from(root.querySelectorAll(".pdf-text, .text-viewport article, .ocr-text article"))
         .some((el) => el.contains(range.commonAncestorContainer));
       if (!inside || writing) return;
       const text = sel.toString().trim();

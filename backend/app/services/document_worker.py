@@ -102,11 +102,12 @@ def parse(db: Session, work: Work):
         data = stream.read(MAX_FILE_BYTES + 1)
     if len(data) > MAX_FILE_BYTES or (work.digest and sha256(data).hexdigest() != work.digest):
         raise PdfError("Stored file does not match the uploaded document.")
-    pages, chunks = prepare_chunks(work.id, data, work.kind)
+    pages, chunks, ocr_pages = prepare_chunks(work.id, data, work.kind)
     doc = current(db, work)
     if doc:
         db.execute(insert(DocumentChunk), chunks)
         doc.page_count, doc.chunk_count = pages, len(chunks)
+        doc.ocr_pages = ocr_pages
         release(db, doc)
 
 
@@ -158,7 +159,7 @@ def run_one(db: Session) -> bool:
         else:
             parse(db, work)
     except PdfError as exc:
-        fail(db, work, str(exc), "timed out" in str(exc))
+        fail(db, work, str(exc), "timed out" in str(exc) or str(exc) == "Local OCR unavailable.")
     except (HTTPException, OSError):
         fail(db, work, "Embedding unavailable." if work.indexing else "Original unavailable.", True)
     except Exception as exc:

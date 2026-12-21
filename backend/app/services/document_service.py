@@ -47,8 +47,16 @@ def get_document(
     return document
 
 
+IMAGE_TYPES = {
+    "png": ("image/png", b"\x89PNG\r\n\x1a\n"),
+    "jpg": ("image/jpeg", b"\xff\xd8\xff"),
+    "jpeg": ("image/jpeg", b"\xff\xd8\xff"),
+}
+
+
 _MIME = {
     "pdf": {"application/pdf"},
+    **{kind: {mime} for kind, (mime, _) in IMAGE_TYPES.items()},
     "docx": {"application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/zip"},
     "txt": {"text/plain"},
     "md": {"text/plain", "text/markdown", "text/x-markdown"},
@@ -63,7 +71,7 @@ def _read_document(upload: UploadFile) -> tuple[str, str, bytes]:
     kind = PureWindowsPath(name).suffix.lower().lstrip(".")
     mime = (upload.content_type or "").split(";", 1)[0].strip().lower()
     if kind not in _MIME or mime not in _MIME[kind] | {"application/octet-stream", ""}:
-        raise HTTPException(415, "Expected a PDF, DOCX, TXT or Markdown file")
+        raise HTTPException(415, "Expected PDF, DOCX, TXT, Markdown, PNG or JPEG")
     data = upload.file.read(MAX_FILE_BYTES + 1)
     if len(data) > MAX_FILE_BYTES:
         raise HTTPException(413, "Document exceeds the 10 MiB limit")
@@ -74,6 +82,9 @@ def _read_document(upload: UploadFile) -> tuple[str, str, bytes]:
             raise HTTPException(415, "Missing PDF signature")
         if b"%%EOF" not in data[-1024:]:
             raise HTTPException(422, "Incomplete PDF")
+    elif kind in IMAGE_TYPES:
+        if not data.startswith(IMAGE_TYPES[kind][1]):
+            raise HTTPException(415, "Invalid image signature")
     elif kind == "docx":
         if not data.startswith(b"PK\x03\x04"):
             raise HTTPException(415, "Expected a DOCX package")
@@ -85,14 +96,14 @@ def _read_document(upload: UploadFile) -> tuple[str, str, bytes]:
 
 
 def prepare_chunks(document_id: UUID, data: bytes, kind: str):
-    pages = extract_pages(data) if kind == "pdf" else extract_pages(data, kind)
+    pages, ocr_pages = extract_pages(data, kind)
     chunks = [
         {"document_id": document_id, "chunk_index": index, "page_number": page, "content": text}
         for index, (page, text) in enumerate(page_chunks(pages))
     ]
     if not chunks:
         raise PdfError("No readable text.")
-    return len(pages), chunks
+    return len(pages), chunks, ocr_pages
 
 
 def duplicate(db: Session, base_id: UUID, digest: str, data: bytes):
@@ -143,7 +154,7 @@ def upload_document(
         return result
 
     try:
-        page_count, chunks = prepare_chunks(document_id, data, kind)
+        page_count, chunks, ocr_pages = prepare_chunks(document_id, data, kind)
     except PdfError as exc:
         document = get_document(db, owner_id, base_id, document_id, lock=True)
         document.status = "failed"
@@ -156,6 +167,7 @@ def upload_document(
         document = get_document(db, owner_id, base_id, document_id, lock=True)
         db.execute(insert(DocumentChunk), chunks)
         document.page_count = page_count
+        document.ocr_pages = ocr_pages
         document.chunk_count = len(chunks)
         document.status = "ready"
         db.flush()
@@ -187,16 +199,14 @@ def list_documents(
 
 
 def list_chunks(
-    db: Session, owner_id: UUID, base_id: UUID, document_id: UUID, offset: int, limit: int
+    db: Session, owner_id: UUID, base_id: UUID, document_id: UUID, offset: int, limit: int,
+    page_number: int | None = None,
 ) -> Sequence[DocumentChunk]:
     get_document(db, owner_id, base_id, document_id)
-    return db.scalars(
-        select(DocumentChunk)
-        .where(DocumentChunk.document_id == document_id)
-        .order_by(DocumentChunk.chunk_index)
-        .offset(offset)
-        .limit(limit)
-    ).all()
+    query = select(DocumentChunk).where(DocumentChunk.document_id == document_id)
+    if page_number is not None:
+        query = query.where(DocumentChunk.page_number == page_number)
+    return db.scalars(query.order_by(DocumentChunk.chunk_index).offset(offset).limit(limit)).all()
 
 
 def delete_document(db: Session, owner_id: UUID, base_id: UUID, document_id: UUID) -> None:

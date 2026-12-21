@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, BookOpen, ChevronDown, FileText, ListTree, Sparkles, X } from "lucide-react";
-import { api, kb, problem, isPdf, unitOf, type Doc, type Digest, type Synthesis } from "../lib/api";
+import { api, kb, problem, isPdf, isImage, unitOf, type Doc, type Digest, type Synthesis } from "../lib/api";
 import { Busy, Modal, Notice } from "../ui/common";
 import PDFReader, { type Location } from "./pdf-reader";
 import Markdown from "./markdown";
@@ -26,6 +26,7 @@ export default function Reader({ selected, docs, current, digest, error, generat
   const jump = (at: Location) => change({ id: selected.id, at });
   const local = generation === "local";
   const pdf = isPdf(selected.filename);
+  const image = isImage(selected.filename);
   const unit = unitOf(selected.filename);
   async function generate() {
     if (task.current) return;
@@ -64,13 +65,13 @@ export default function Reader({ selected, docs, current, digest, error, generat
           <ListTree size={16} />全文总结
         </button>
         <button aria-pressed={!!current.at} onClick={() => jump(current.at ?? { page: 1 })}>
-          <BookOpen size={16} />{pdf ? "PDF 原文" : "文档原文"}
+          <BookOpen size={16} />{pdf ? "PDF 原文" : image ? "原图与文字" : "文档原文"}
         </button>
         <small>{selected.page_count} {unit}</small>
       </div>
       {current.at ? (
-        pdf ? <PDFReader path={path} location={current.at} jump={jump} /> :
-          <TextReader path={path} location={current.at} count={selected.page_count} jump={jump} />
+        pdf ? <PDFReader path={path} location={current.at} jump={jump} ocr={!!selected.ocr_pages?.includes(current.at.page)} /> :
+          <TextReader image={image} path={path} location={current.at} count={selected.page_count} jump={jump} />
       ) : error ? <Notice error={error} /> : !digest ? (
         <Busy label="正在分析全文…" />
       ) : (
@@ -87,6 +88,7 @@ export default function Reader({ selected, docs, current, digest, error, generat
               <p>{digest.overview}</p>
             )}
             <small>{ai ? "根据下方摘录生成，请核对原文" : "本地提取 · 已分析 " + digest.readable_pages + " " + unit + "文字"}</small>
+            {!!selected.ocr_pages?.length && <small>{pdf ? selected.ocr_pages.length + " 页使用了本地 OCR" : "图片文字由本地 OCR 识别"}，请核对原件。</small>}
             <Notice error={failure} />
           </section>
           <section>

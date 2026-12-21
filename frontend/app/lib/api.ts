@@ -19,11 +19,13 @@ export type Doc = {
   status: "ready" | "processing" | "failed";
   error_message: string | null;
   page_count: number;
+  ocr_pages: number[];
   chunk_count: number;
   created_at: string;
 };
 export type Scope = { task: "ask" | "compare"; ids: string[] };
 export const isPdf = (name: string) => name.toLowerCase().endsWith(".pdf");
+export const isImage = (name: string) => /\.(png|jpe?g)$/i.test(name);
 export const unitOf = (name: string) => isPdf(name) ? "页" : "段";
 export const scopeName = (s: Scope) => s.task === "compare" ? "对比分析" : "联合问答";
 export const scopeFiles = (s: Scope, docs: Doc[]) =>
@@ -106,7 +108,7 @@ function errorText(code: number, path: string, detail?: unknown) {
   if (code === 409)
     return path === "/auth/register" ? "此邮箱已注册，请直接登录。" : "内容已发生变化，请刷新后重试。";
   if (code === 413) return "文件大小不能超过 10 MB。";
-  if (code === 415) return "请检查文件格式，支持 PDF、DOCX、TXT 和 Markdown。";
+  if (code === 415) return "请检查文件格式，支持 PDF、DOCX、TXT、Markdown 和 PNG/JPEG 图片。";
   if (code === 422)
     return path.split("?")[0].endsWith("documents")
       ? "无法读取文字。请检查文件是否损坏、加密或仅含图片，文本可另存为 UTF-8。"
@@ -209,6 +211,11 @@ export type Digest = {
   questions: string[];
 };
 export type Synthesis = { summary: string; questions: string[] };
+export async function readImage(path: string, signal: AbortSignal) {
+  const response = await request(path + "/image", { signal });
+  return response.blob();
+}
+
 export async function readPDF(path: string, signal: AbortSignal) {
   const response = await request(path + "/pdf", { signal });
   return new Uint8Array(await response.arrayBuffer());

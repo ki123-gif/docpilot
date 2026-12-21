@@ -215,7 +215,7 @@ def main():
         backup(run, HERE / "backups")
     else:
         if args.action == "up":
-            run("build", "api", "web")
+            run("build", "api", "ocr", "web")
             run("up", "--no-build", "--wait", "--wait-timeout", "240")
         published = run("port", "edge", "443", stdout=sp.PIPE).stdout.decode().strip()
         require(published.startswith("127.0.0.1:"), "Expected a loopback-only HTTPS port")

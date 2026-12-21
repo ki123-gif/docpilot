@@ -33,7 +33,7 @@ import {
   ApiError,
   problem,
   indexBase,
-  isPdf, unitOf, scopeName, scopeFiles, type Scope,
+  isPdf, isImage, unitOf, scopeName, scopeFiles, type Scope,
   type ChatMode,
   type Digest,
   type Thread,
@@ -421,7 +421,7 @@ function Dialogue({
                   : docs.length
                     ? selected ? `当前只检索「${selected.filename}」，回答附有原文位置和摘录。`
                       : `我会从「${base.name}」的 ${docs.length} 份文档中查找答案，标明原文位置和出处。`
-                    : "上传 PDF、Word、TXT 或 Markdown 后可以查阅原文，也可以直接切换到自由聊天。"}
+                    : "上传 PDF、Word、TXT、Markdown 或 PNG/JPEG 图片后可以查阅原文，也可以直接切换到自由聊天。"}
               </p>
               {chat || docs.length ? (
                 <div className={chat ? "suggestions general" : "suggestions"}>
@@ -653,7 +653,7 @@ function Bubble({
                   {!!more.length && <small>第 {c.page_number} {unitOf(c.filename)}</small>}
                   <blockquote>{c.text}</blockquote>
                   {available && <button className="textbtn source-jump" onClick={() => onCite?.(c)}>
-                    <BookOpen size={15} />{isPdf(c.filename) ? "在 PDF 中打开" : "查看原文段落"}
+                    <BookOpen size={15} />{isPdf(c.filename) ? "在 PDF 中打开" : isImage(c.filename) ? "对照原图" : "查看原文段落"}
                   </button>}
                 </div>
               ))}

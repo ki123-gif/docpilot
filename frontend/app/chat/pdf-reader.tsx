@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask, TextLayer } from "pdfjs-dist";
-import { readPDF, problem } from "../lib/api";
+import { readPDF, problem, useData, type Chunk } from "../lib/api";
 import { Busy, Notice } from "../ui/common";
 
 type PDF = { file: PDFDocumentProxy; lib: typeof import("pdfjs-dist") };
@@ -49,7 +49,21 @@ function highlight(spans: HTMLElement[], quote: string) {
   return true;
 }
 
-function Sheet({ pdf, location, zoom }: { pdf: PDF; location: Location; zoom: number }) {
+function ScanText({ path, page }: { path: string; page: number }) {
+  const chunks = useData<Chunk[]>(path + "/chunks?page_number=" + page, true);
+  return (
+    <details className="ocr-text">
+      <summary>本页 OCR 文字 · 请核对扫描原件</summary>
+      {chunks.error ? <Notice error={chunks.error} retry={chunks.reload} /> : !chunks.data ? <Busy /> :
+        chunks.data.map((chunk, i) => <div key={chunk.id}>
+          {chunks.data!.length > 1 && <small>片段 {i + 1}</small>}
+          <article>{chunk.content}</article>
+        </div>)}
+    </details>
+  );
+}
+
+function Sheet({ pdf, location, zoom, ocr }: { pdf: PDF; location: Location; zoom: number; ocr: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const [width, resize] = useState(0);
   const [status, report] = useState("loading");
@@ -109,7 +123,7 @@ function Sheet({ pdf, location, zoom }: { pdf: PDF; location: Location; zoom: nu
     <>
       {location.quote && (
         <div className="quote-strip">
-          <strong>{status === "missing" ? "已跳转到原页，文字排版差异导致无法精确高亮" : "引用原文"}</strong>
+          <strong>{ocr ? "OCR 引用 · 请与下方扫描页核对" : status === "missing" ? "已跳转到原页，文字排版差异导致无法精确高亮" : "引用原文"}</strong>
           <p>{location.quote}</p>
         </div>
       )}
@@ -119,7 +133,8 @@ function Sheet({ pdf, location, zoom }: { pdf: PDF; location: Location; zoom: nu
   );
 }
 
-export default function PDFReader({ path, location, jump }: {
+export default function PDFReader({ path, location, jump, ocr }: {
+  ocr: boolean;
   path: string; location: Location; jump: (location: Location) => void;
 }) {
   const [pdf, loaded] = useState<PDF>();
@@ -166,7 +181,8 @@ export default function PDFReader({ path, location, jump }: {
         <button className="textbtn" title="适应宽度" onClick={() => change(1)}>{Math.round(zoom * 100)}%</button>
         <button className="icon" aria-label="放大" disabled={zoom >= 3} onClick={() => change(zoom + 0.25)}><Plus /></button>
       </div>
-      <Sheet pdf={pdf} location={location} zoom={zoom} />
+      {ocr && <ScanText key={page} path={path} page={page} />}
+      <Sheet pdf={pdf} location={location} zoom={zoom} ocr={ocr} />
     </>
   );
 }

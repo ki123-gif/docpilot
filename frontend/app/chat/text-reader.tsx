@@ -1,10 +1,41 @@
-import { useEffect, useRef } from "react";
+import Image from "next/image";
+import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useData, type Chunk } from "../lib/api";
+import { useData, problem, readImage, type Chunk } from "../lib/api";
 import { Busy, Notice } from "../ui/common";
 import type { Location } from "./pdf-reader";
 
-export default function TextReader({ path, location, count, jump }: {
+function OriginalImage({ path }: { path: string }) {
+  const [src, setSrc] = useState("");
+  const [error, fail] = useState("");
+  const [zoom, enlarge] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    let url = "";
+    readImage(path, controller.signal).then((blob) => {
+      if (controller.signal.aborted) return;
+      url = URL.createObjectURL(blob);
+      setSrc(url);
+    }).catch((e) => { if (!controller.signal.aborted) fail(problem(e)); });
+    return () => {
+      controller.abort();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [path]);
+  if (error) return <Notice error={error} />;
+  if (!src) return <Busy label="正在打开原图…" />;
+  return (
+    <div className="original-image">
+      <button onClick={() => enlarge(!zoom)} aria-pressed={zoom} aria-label={zoom ? "缩小原图" : "放大原图"}>
+        <Image alt="上传的原图" src={src} width={1200} height={900} unoptimized
+          onError={() => fail("原图显示失败，请重新打开文档。")} />
+      </button>
+    </div>
+  );
+}
+
+export default function TextReader({ path, location, count, jump, image }: {
+  image: boolean;
   path: string; location: Location; count: number; jump: (at: Location) => void;
 }) {
   const { page, quote } = location;
@@ -30,9 +61,10 @@ export default function TextReader({ path, location, count, jump }: {
         <button className="icon" aria-label="下一段" disabled={page >= count}
           onClick={() => jump({ page: page + 1 })}><ChevronRight /></button>
       </div>
+      {image && <OriginalImage key={path} path={path} />}
       {chunk.error ? <Notice error={chunk.error} retry={chunk.reload} /> : !chunk.data ? <Busy /> : (
         <div key={page} className="text-viewport">
-          <small>提取正文 · 按文本长度分段</small>
+          <small>{image ? "本地 OCR · 数字和专有名词请核对原图" : "提取正文 · 按文本长度分段"}</small>
           <article>{index >= 0 && quote ? (
             <>{text.slice(0, index)}<mark ref={target}>{quote}</mark>{text.slice(index + quote.length)}</>
           ) : text}</article>

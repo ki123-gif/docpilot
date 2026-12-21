@@ -1,9 +1,11 @@
 """Exercise the documented API against an isolated deployment using the sample PDF."""
 
+import base64
 import json
 from pathlib import Path
 import subprocess
 
+from ocr_samples import samples
 from stack import scratch
 
 
@@ -21,8 +23,10 @@ def main():
                      "timeout=8).read())", stdout=subprocess.PIPE)
         if spec != json.loads(output.stdout):
             raise RuntimeError("Live API schema differs from docs/openapi.json")
-        with (docs / "demo" / "borrowing-guide.pdf").open("rb") as pdf:
-            run(*command, script, "--isolated", stdin=pdf)
+        files, chinese = samples()
+        files["sample"] = (docs / "demo" / "borrowing-guide.pdf").read_bytes()
+        payload = {"chinese": chinese, "files": {k: base64.b64encode(v).decode() for k, v in files.items()}}
+        run(*command, script, "--isolated", input=json.dumps(payload).encode())
 
 
 if __name__ == "__main__":

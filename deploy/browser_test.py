@@ -5,6 +5,7 @@ import subprocess as sp
 import tempfile
 from pathlib import Path
 
+from ocr_samples import samples
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.pdfgen.canvas import Canvas
@@ -22,6 +23,9 @@ def browser_test(scratch, health, backup, restore_test):
             pdf.drawString(35, 735, line)
             pdf.showPage()
         pdf.save()
+        examples, _ = samples()
+        (work / "guide.png").write_bytes(examples["png"])
+        (work / "mixed.pdf").write_bytes(examples["mixed"])
         from zipfile import ZipFile, ZIP_DEFLATED
         with ZipFile(work / "revised.docx", "w", compression=ZIP_DEFLATED) as z:
             z.writestr("[Content_Types].xml",
@@ -56,8 +60,8 @@ def browser_test(scratch, health, backup, restore_test):
                         browser.stdin.close()
                         browser.wait(timeout=30)
         state = restore_test(dest)
-        expected = {"users": 1, "knowledge_bases": 1, "documents": 4, "conversations": 2,
-                    "messages": 8, "saved_items": 2, "document_chunks": 5, "vectors": 5}
+        expected = {"users": 1, "knowledge_bases": 1, "documents": 6, "conversations": 2,
+                    "messages": 8, "saved_items": 2, "document_chunks": 8, "vectors": 8}
         if not all(state[k] == v for k, v in expected.items()):
             raise RuntimeError("Unexpected E2E database state")
         print("E2E and populated backup/restore passed")

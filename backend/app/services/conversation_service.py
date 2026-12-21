@@ -165,7 +165,7 @@ def direct_reply(question: str) -> str | None:
     ):
         return f"我是 DocPilot，目前使用 {model_client.model_name()} 生成回答。"
     if re.fullmatch(r"你(?:能|可以|会)(?:帮我)?做(?:些什么|什么)|你有什么功能|你能干什么|whatcanyoudo", text):
-        return "我可以检索 PDF、Word、TXT 和 Markdown，标出原文位置，也能对比多份文档。切换到「自由聊天」后，也可以和我讨论想法、写作或翻译。"
+        return "我可以检索 PDF、Word、TXT、Markdown 和图片，标出原文位置，也能对比多份文档。切换到「自由聊天」后，也可以和我讨论想法、写作或翻译。"
     return None
 
 

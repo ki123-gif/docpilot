@@ -142,7 +142,7 @@ export default function Auth({ register }: { register: boolean }) {
           <div className="help">
             <h3>第一次使用</h3>
             <p>
-              用邮箱和至少 8 个字符的密码注册。登录后，先新建知识库，再上传 PDF、Word、TXT 或 Markdown 文档。
+              用邮箱和至少 8 个字符的密码注册。登录后，先新建知识库，再上传 PDF、Word、TXT、Markdown 或 PNG/JPEG 图片。
             </p>
             <h3>如何查看答案出处？</h3>
             <p>进入「智能问答」，选择知识库并发送问题。点击回答下方的文件名，即可查看对应页或段落的原文。</p>

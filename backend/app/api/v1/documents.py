@@ -9,7 +9,7 @@ from app.db.session import get_db
 from app.models.user import User
 from app.schemas.document import ChunkResponse, Digest, DocumentResponse, Synthesis
 from app.services import document_worker, model_client, reading_service
-from app.services.document_storage import pdf_path
+from app.services.document_storage import document_path
 from app.services import document_service as service
 
 
@@ -30,7 +30,7 @@ Limit = Annotated[int, Query(ge=1, le=100)]
 )
 def upload_document(
     knowledge_base_id: UUID,
-    file: Annotated[UploadFile, File(description="Text PDF (up to 300 pages), DOCX, TXT or Markdown, up to 10 MiB")],
+    file: Annotated[UploadFile, File(description="PDF (300 pages, up to 20 scanned), PNG, JPEG, DOCX, TXT or Markdown, up to 10 MiB")],
     user: CurrentUser,
     db: Database,
     response: Response,
@@ -70,8 +70,9 @@ def list_chunks(
     db: Database,
     offset: Offset = 0,
     limit: Limit = 20,
+    page_number: Annotated[int | None, Query(ge=1)] = None,
 ):
-    return service.list_chunks(db, user.id, knowledge_base_id, document_id, offset, limit)
+    return service.list_chunks(db, user.id, knowledge_base_id, document_id, offset, limit, page_number)
 
 
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -83,23 +84,37 @@ def delete_document(knowledge_base_id: UUID, document_id: UUID, user: CurrentUse
             responses={200: {"content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}}}})
 def read_pdf(knowledge_base_id: UUID, document_id: UUID, user: CurrentUser, db: Database):
     """Return the owner's original PDF for the embedded reader."""
-    doc = service.get_document(db, user.id, knowledge_base_id, document_id)
-    if not doc.filename.lower().endswith(".pdf"):
-        raise HTTPException(404, "PDF not found")
+    return _original(db, user.id, knowledge_base_id, document_id, {"pdf": ("application/pdf", b"%PDF-")})
+
+
+@router.get("/{document_id}/image", response_class=Response,
+            responses={200: {"content": {mime: {"schema": {"type": "string", "format": "binary"}}
+                                         for mime in ("image/jpeg", "image/png")}}})
+def read_image(knowledge_base_id: UUID, document_id: UUID, user: CurrentUser, db: Database):
+    """Return the owner's original PNG or JPEG for comparison with OCR text."""
+    return _original(db, user.id, knowledge_base_id, document_id, service.IMAGE_TYPES)
+
+
+def _original(db, owner, base, document_id, allowed):
+    doc = service.get_document(db, owner, base, document_id)
+    kind = doc.filename.rsplit(".", 1)[-1].lower()
+    if kind not in allowed:
+        raise HTTPException(404, "Document not found")
+    mime, signature = allowed[kind]
     if doc.status != "ready":
         raise HTTPException(409, "Document is not ready")
     try:
-        with pdf_path(document_id).open("rb") as file:
+        with document_path(document_id, kind).open("rb") as file:
             data = file.read(service.MAX_FILE_BYTES + 1)
     except FileNotFoundError:
         raise HTTPException(404, "Document not found") from None
     except OSError:
         raise HTTPException(503, "Document storage is unavailable") from None
-    if len(data) != doc.size_bytes or not data.startswith(b"%PDF-"):
+    if len(data) != doc.size_bytes or not data.startswith(signature):
         raise HTTPException(503, "Document storage is unavailable")
-    return Response(data, media_type="application/pdf", headers={
+    return Response(data, media_type=mime, headers={
         "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
-        "Content-Disposition": 'attachment; filename="document.pdf"',
+        "Content-Disposition": f'attachment; filename="document.{kind}"',
     })
 
 

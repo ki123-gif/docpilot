@@ -541,7 +541,43 @@ const email = "reader-" + Date.now() + "@example.com",
     await p.locator(".assistant.search-hit").getByRole("button", {name:"收藏回答"}).click();
     await btn("取消收藏").waitFor();
     console.log("Saved answer, note CRUD, search, source and answer jumps OK");
-    // Check all four originals in the backup, along with vectors and messages.
+    await link("文档管理").click();
+    await file.setInputFiles(["guide.png", "mixed.pdf"]);
+    await p.locator(".documents .status.ready").nth(5).waitFor({timeout: 90000});
+    await p.getByLabel("文档格式").selectOption("image");
+    const pictures = p.locator(".documents .list-item");
+    assert.equal(await pictures.count(), 1);
+    assert.match(await pictures.innerText(), /guide\.png[\s\S]*本地 OCR/);
+    await pictures.getByRole("link", {name:"阅读与总结"}).click();
+    await btn("原图与文字").click();
+    await p.waitForFunction(() => document.querySelector(".original-image img")?.naturalWidth === 1400);
+    await p.locator(".text-viewport article").filter({hasText:"2026"}).waitFor();
+    await shot("reader-ocr-image");
+    await mobile("reader-ocr-image");
+    await btn("放大原图").click();
+    await btn("缩小原图").click();
+    await p.getByLabel("选择阅读文档").selectOption({label:"mixed.pdf"});
+    await btn("PDF 原文").click();
+    await p.locator(".pdf-text").filter({hasText:"Native text only"}).waitFor();
+    assert.equal(await p.locator(".ocr-text").count(), 0);
+    await btn("下一页").click();
+    await p.getByLabel("PDF 第 2 页").waitFor();
+    assert.equal(await p.locator(".ocr-text").count(), 0);
+    await btn("下一页").click();
+    await p.locator(".ocr-text summary").click();
+    const scan = p.locator(".ocr-text article").filter({hasText:"2026"});
+    await scan.waitFor();
+    await p.getByLabel("PDF 第 3 页").locator("canvas").waitFor();
+    await shot("reader-ocr-page");
+    await mobile("reader-ocr-page");
+    await scan.selectText();
+    await btn("划词提问").click();
+    assert((await compose.inputValue()).includes("2026"));
+    await compose.fill("");
+    await link("文档管理").click();
+    await p.locator(".documents .status.ready").nth(5).waitFor();
+    console.log("OCR image comparison, mixed PDF page numbers and selection OK");
+    // Check all six originals in the backup, along with vectors and messages.
     console.log("BACKUP_READY");
     const [ack] = await once(process.stdin, "data");
     process.stdin.pause();
@@ -600,7 +636,7 @@ const email = "reader-" + Date.now() + "@example.com",
     await txt("想了解什么？").waitFor();
     await btn("展开菜单").click();
     await link("文档管理").click();
-    for (const [name] of additions) {
+    for (const [name] of [...additions, ["guide.png"], ["mixed.pdf"]]) {
       await btn("删除 " + name).click();
       await btn("确认删除").click();
       await btn("删除 " + name).waitFor({ state: "hidden" });

@@ -75,6 +75,84 @@ def test_pdf_upload_clean_text_page_numbers_pagination_and_delete(client, librar
     assert connection.scalar(select(func.count()).select_from(DocumentChunk)) == 0
 
 
+@pytest.mark.parametrize("name, kind, mime", [
+    ("图.PNG", "png", "image/png"), ("photo.jpg", "jpg", "image/jpeg"), ("photo.jpeg", "jpeg", "image/jpeg"),
+])
+def test_image_ocr_original_and_access(client, library, other, monkeypatch, tmp_path, name, kind, mime):
+    from PIL import Image
+
+    path, headers = library
+    output = BytesIO()
+    Image.new("RGB", (60, 80), "white").save(output, "PNG" if kind == "png" else "JPEG")
+    data = output.getvalue()
+    calls = []
+
+    def recognize(raw, fmt, pages):
+        calls.append((raw, fmt, pages))
+        return ["借阅期限为二十八天。" * 120]
+
+    monkeypatch.setattr("app.services.pdf_processing.recognize", recognize)
+    result = upload(client, path, headers, data, name, mime)
+    assert result.status_code == 201, result.text
+    assert calls == [(data, kind, [1])]
+    doc = result.json()
+    assert doc["ocr_pages"] == [1] and doc["page_count"] == doc["chunk_count"] > 1
+    url = f"{path}/{doc['id']}"
+    original = client.get(url + "/image", headers=headers)
+    assert original.content == data and original.headers["content-type"] == mime
+    assert "no-store" in original.headers["cache-control"]
+    assert original.headers["x-content-type-options"] == "nosniff"
+    assert client.get(url + "/pdf", headers=headers).status_code == 404
+    assert client.get(url + "/image", headers=other[1]).status_code == 404
+    assert client.get(url + "/image").status_code == 401
+    assert client.delete(url, headers=headers).status_code == 204
+    assert not list(tmp_path.iterdir())
+
+
+def test_ocr_keeps_physical_pages_and_skips_native_text(client, library, monkeypatch):
+    from PIL import Image
+
+    path, headers = library
+    buffer = BytesIO()
+    pdf = Canvas(buffer)
+    image = Image.new("RGB", (100, 100), "white")
+    pdf.drawString(20, 700, "Native")
+    pdf.drawInlineImage(image, 10, 100)
+    pdf.showPage()
+    pdf.showPage()
+    for _ in range(2):
+        pdf.drawInlineImage(image, 10, 100)
+        pdf.showPage()
+    pdf.save()
+
+    def recognize(raw, fmt, pages):
+        assert raw == buffer.getvalue() and fmt == "pdf" and pages == [3, 4]
+        return ["扫描" * 600, ""]
+
+    monkeypatch.setattr("app.services.pdf_processing.recognize", recognize)
+    result = upload(client, path, headers, buffer.getvalue())
+    assert result.status_code == 201, result.text
+    doc = result.json()
+    assert doc["page_count"] == 4 and doc["ocr_pages"] == [3]
+    url = f"{path}/{doc['id']}"
+    assert client.get(url + "/image", headers=headers).status_code == 404
+    chunks = client.get(url + "/chunks?page_number=3", headers=headers).json()
+    assert len(chunks) == 2 and all(row["page_number"] == 3 for row in chunks)
+    assert client.get(url + "/chunks?page_number=3&offset=1&limit=1", headers=headers).json() == chunks[1:]
+    assert client.get(url + "/chunks?page_number=2", headers=headers).json() == []
+    assert client.get(url + "/chunks?page_number=0", headers=headers).status_code == 422
+
+
+def test_ocr_caps_and_empty_text(monkeypatch):
+    from app.services.pdf_processing import PdfError, extract_pages, recognize
+
+    with pytest.raises(PdfError, match="20 scanned pages"):
+        recognize(b"", "pdf", list(range(1, 22)))
+    monkeypatch.setattr("app.services.pdf_processing.recognize", lambda *_: [""])
+    with pytest.raises(PdfError, match="no readable text"):
+        extract_pages(b"", "png")
+
+
 def test_clean_and_split_without_losing_text():
     assert clean_text("  A\x00  \tB\r\n\n\nC\u200b  ") == "A B\n\nC"
     text = "".join(chr(0x4E00 + i) for i in range(1900))
@@ -89,6 +167,10 @@ def test_invalid_files_are_rejected_before_storage(client, library, tmp_path):
     valid = make_pdf("Valid")
     for data, name, mime, expected in (
         (valid, "bad.txt", "application/pdf", 415),
+        (valid, "bad.png", "image/png", 415),
+        (b"\xff\xd8\xff", "wrong.png", "image/png", 415),
+        (b"\xff\xd8\xff", "wrong.jpg", "image/png", 415),
+        (b"\x89PNG\r\n\x1a\n", "wrong.jpeg", "image/jpeg", 415),
         (valid, "bad.pdf", "text/plain", 415),
         (valid, "../escape.pdf", "application/pdf", 422),
         (b"", "empty.pdf", "application/pdf", 422),

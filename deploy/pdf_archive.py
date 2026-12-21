@@ -9,7 +9,7 @@ from uuid import UUID
 
 
 directory = Path("/data/documents")
-extensions = {".pdf", ".docx", ".txt", ".md", ".markdown"}
+extensions = {".pdf", ".docx", ".txt", ".md", ".markdown", ".png", ".jpg", ".jpeg"}
 if sys.argv[1] == "save":
     with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as archive:
         for file in sorted(directory.iterdir()):

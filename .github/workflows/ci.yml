@@ -65,5 +65,7 @@ jobs:
         run: docker compose -p docpilot-ci --env-file deploy/stack.env.example -f deploy/compose.yaml config --quiet
       - name: Build API
         run: docker build -t docpilot-api:ci backend
+      - name: Build local OCR service
+        run: docker build -t docpilot-ocr:ci deploy/ocr
       - name: Build standalone Next.js server
         run: docker build --build-arg NPM_CONFIG_REPLACE_REGISTRY_HOST=always -t docpilot-web:ci frontend

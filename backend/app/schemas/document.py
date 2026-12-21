@@ -17,6 +17,7 @@ class DocumentResponse(BaseModel):
     indexed_chunks: int
     retry_count: int
     error_message: str | None
+    ocr_pages: list[int]
     page_count: int
     chunk_count: int
     created_at: datetime

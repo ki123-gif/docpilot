@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -30,7 +31,7 @@ def clean_text(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
-def _extract(data: bytes) -> list[str]:
+def _extract(data: bytes) -> dict:
     from pypdf import PdfReader
 
     reader = PdfReader(io.BytesIO(data))
@@ -40,6 +41,7 @@ def _extract(data: bytes) -> list[str]:
         raise PdfError(f"PDF exceeds the {MAX_PAGES}-page limit.")
 
     pages = []
+    scans = []
     total = 0
     for page in reader.pages:
         content = clean_text(page.extract_text() or "")
@@ -47,10 +49,9 @@ def _extract(data: bytes) -> list[str]:
         if total > MAX_CHARACTERS:
             raise PdfError("PDF exceeds the extracted text limit.")
         pages.append(content)
-    if not any(pages):
-        raise PdfError("No readable text found. Scanned pages require OCR.")
-    return pages
-
+        if not content and len(page.images):
+            scans.append(len(pages))
+    return {"pages": pages, "scans": scans}
 
 
 def _word_text(data: bytes) -> str:
@@ -151,7 +152,44 @@ def _sections(data: bytes, kind: str) -> list[str]:
     return sections
 
 
-def extract_pages(data: bytes, kind: str = "pdf") -> list[str]:
+def recognize(data: bytes, kind: str, pages: list[int]) -> list[str]:
+    """Send only to the private Compose service, never to a model provider."""
+    import httpx2
+
+    if len(pages) > 20:
+        raise PdfError("OCR supports up to 20 scanned pages per file.")
+    if os.environ.get("DOCPILOT_CONTAINER") != "1":
+        raise PdfError("Local OCR unavailable. Use the Docker deployment.")
+    try:
+        response = httpx2.post(
+            f"http://ocr:8080/recognize/{kind}", content=data,
+            headers={"X-Pages": ",".join(map(str, pages))}, timeout=62,
+            trust_env=False, follow_redirects=False,
+        )
+        if response.status_code == 413:
+            raise PdfError("OCR image dimensions exceed the limit.")
+        if response.status_code == 504:
+            raise PdfError("OCR timed out.")
+        if response.status_code in (400, 422):
+            raise PdfError("OCR could not read the image.")
+        response.raise_for_status()
+        texts = response.json()["pages"]
+        if (not isinstance(texts, list) or len(texts) != len(pages)
+                or any(not isinstance(t, str) for t in texts)):
+            raise ValueError
+        return [clean_text(t) if any(c.isalnum() for c in t) else "" for t in texts]
+    except httpx2.TimeoutException as exc:
+        raise PdfError("OCR timed out.") from exc
+    except (httpx2.HTTPError, KeyError, TypeError, ValueError) as exc:
+        raise PdfError("Local OCR unavailable.") from exc
+
+
+def extract_pages(data: bytes, kind: str = "pdf") -> tuple[list[str], list[int]]:
+    if kind in {"jpg", "jpeg", "png"}:
+        text = recognize(data, kind, [1])[0]
+        if not text:
+            raise PdfError("OCR found no readable text.")
+        return _sections(text.encode("utf-8"), "txt"), [1]
     try:
         with PARSER_SLOTS:
             worker = subprocess.run(
@@ -169,7 +207,17 @@ def extract_pages(data: bytes, kind: str = "pdf") -> list[str]:
         raise PdfError("Could not extract text from this document.") from exc
     if "error" in result:
         raise PdfError(result["error"])
-    return result["pages"]
+    pages = result["pages"]
+    scans = result.get("scans", [])
+    if scans:
+        texts = recognize(data, "pdf", scans)
+        for page, text in zip(scans, texts, strict=True):
+            pages[page - 1] = text
+    if sum(map(len, pages)) > MAX_CHARACTERS:
+        raise PdfError("Document exceeds the extracted text limit.")
+    if not any(pages):
+        raise PdfError("OCR found no readable text." if scans else "No readable text found.")
+    return pages, [number for number in scans if pages[number - 1]]
 
 
 def page_chunks(pages: list[str]) -> Iterator[tuple[int, str]]:
@@ -195,7 +243,7 @@ if __name__ == "__main__":
     try:
         kind = sys.argv[1]
         data = sys.stdin.buffer.read()
-        output = {"pages": _extract(data) if kind == "pdf" else _sections(data, kind)}
+        output = _extract(data) if kind == "pdf" else {"pages": _sections(data, kind)}
     except PdfError as exc:
         output = {"error": str(exc)}
     sys.stdout.buffer.write(json.dumps(output, ensure_ascii=False).encode("utf-8"))

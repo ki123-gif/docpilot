@@ -1056,6 +1056,23 @@
               "default": 20,
               "title": "Limit"
             }
+          },
+          {
+            "name": "page_number",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Page Number"
+            }
           }
         ],
         "responses": {
@@ -1126,6 +1143,72 @@
             "description": "Successful Response",
             "content": {
               "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/knowledge-bases/{knowledge_base_id}/documents/{document_id}/image": {
+      "get": {
+        "tags": [
+          "Documents"
+        ],
+        "summary": "Read Image",
+        "description": "Return the owner's original PNG or JPEG for comparison with OCR text.",
+        "operationId": "read_image_api_v1_knowledge_bases__knowledge_base_id__documents__document_id__image_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "knowledge_base_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Knowledge Base Id"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -2225,7 +2308,7 @@
             "format": "binary",
             "contentMediaType": "application/octet-stream",
             "title": "File",
-            "description": "Text PDF (up to 300 pages), DOCX, TXT or Markdown, up to 10 MiB"
+            "description": "PDF (300 pages, up to 20 scanned), PNG, JPEG, DOCX, TXT or Markdown, up to 10 MiB"
           }
         },
         "type": "object",
@@ -2555,6 +2638,13 @@
             ],
             "title": "Error Message"
           },
+          "ocr_pages": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Ocr Pages"
+          },
           "page_count": {
             "type": "integer",
             "title": "Page Count"
@@ -2585,6 +2675,7 @@
           "indexed_chunks",
           "retry_count",
           "error_message",
+          "ocr_pages",
           "page_count",
           "chunk_count",
           "created_at",

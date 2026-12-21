@@ -1,5 +1,5 @@
 import { CheckCircle2, CircleAlert, Clock3, LoaderCircle, Search, X } from "lucide-react";
-import type { Doc } from "../lib/api";
+import { isImage, type Doc } from "../lib/api";
 
 export type QueueItem = {
   name: string;
@@ -51,14 +51,15 @@ export function Queue({ items, stop, dismiss, stopping }: {
 export function checkFile(file: File) {
   if (!file.size) return "文件为空，请选择有内容的文档。";
   if (/\.doc$/i.test(file.name)) return "请将旧版 Word 文档另存为 .docx 后上传。";
-  if (!/\.(pdf|docx|txt|md|markdown)$/i.test(file.name))
-    return "请选择 PDF、DOCX、TXT 或 Markdown 文件。";
+  if (!isImage(file.name) && !/\.(pdf|docx|txt|md|markdown)$/i.test(file.name))
+    return "请选择 PDF、DOCX、TXT、Markdown 或 PNG/JPEG 图片。";
   if (file.size > 10485760) return "文件大小不能超过 10 MB。";
 }
 
 export const initialFilters = { text: "", format: "", sort: "latest" };
 type Filters = typeof initialFilters;
 function formatOf(name: string) {
+  if (isImage(name)) return "image";
   const extension = name.split(".").at(-1)?.toLowerCase();
   return extension === "markdown" ? "md" : extension;
 }
@@ -77,7 +78,7 @@ export function FileFilters({ value, change }: { value: Filters; change: (next: 
         value={value.text} onChange={(e) => change({ ...value, text: e.target.value })} /></label>
       <select aria-label="文档格式" value={value.format} onChange={(e) => change({ ...value, format: e.target.value })}>
         <option value="">全部格式</option><option value="pdf">PDF</option><option value="docx">Word</option>
-        <option value="txt">TXT</option><option value="md">Markdown</option>
+        <option value="txt">TXT</option><option value="md">Markdown</option><option value="image">图片</option>
       </select>
       <select aria-label="文档排序" value={value.sort} onChange={(e) => change({ ...value, sort: e.target.value })}>
         <option value="latest">最近上传</option><option value="name">按文件名</option><option value="size">从大到小</option>

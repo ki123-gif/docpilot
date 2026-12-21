@@ -4,6 +4,12 @@
 
 需要使用云端模型时，请先启动本机部署，再按 [DeepSeek 切换与回退](../docs/deepseek.md) 操作。默认配置保留本地推理，云端覆盖文件只给 API 容器增加出站网络和密钥挂载。
 
+## 本地 OCR
+
+`deploy/stack.py up` 构建并启动 `ocr` 服务，首次构建需要下载 Poppler、Pillow、Tesseract 和中英文语言包。识别使用内部网络，不需要云端密钥。容器使用只读文件系统、64 MiB 临时内存盘和 768 MiB 内存限制。主机直接启动的开发 API 未连接该服务，需要识别时请使用 Docker 站点。
+
+升级旧站点前先备份。迁移 `a5d794ca0911` 新增 `documents.ocr_pages`，保留原有文档和索引。若识别服务不可用，可通过下文的 `docker @dc ps -a` 查看状态，恢复后在任务中心重试。重新用默认 Compose 配置创建 API 会切回本地模型，需要使用 DeepSeek 时按切换说明重新启用。
+
 ## 后台任务运维
 
 Web 上传的任务状态和进度保存在 `documents`，原件仍在文档卷。启动 API 前须执行数据库迁移。备份流程在停写阶段同时暂停工作线程，恢复时任务会按原有进度重新领取。同步上传仍可用于接口兼容和诊断。
@@ -24,7 +30,7 @@ Get-FileHash -Algorithm SHA256 .\backend\storage\models\*.gguf
 docker compose version
 ```
 
-要运行本机 pytest、问答质量评测或浏览器测试时，再执行 `.\backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt`。在 Windows PowerShell 中若 `py` 不可用，可将其替换为已有 Python 解释器路径并去掉 `-3.14`。
+要运行本机 pytest、问答质量评测、API 或浏览器测试时，再执行 `.\backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt`。在 Windows PowerShell 中若 `py` 不可用，可将其替换为已有 Python 解释器路径并去掉 `-3.14`。
 
 ## 本地启动
 
@@ -57,7 +63,7 @@ docker @dc logs --tail 30 api
 & $python -B -X utf8 deploy/stack.py stop
 ```
 
-`stop` 保留卷。重新运行 `up` 即可启动。请勿对正式数据卷执行删除操作。启动完成后 `keys` 和 `migrate` 正常以状态码 0 退出。其余六个服务应在运行。
+`stop` 保留卷。重新运行 `up` 即可启动。请勿对正式数据卷执行删除操作。启动完成后 `keys` 和 `migrate` 正常以状态码 0 退出。其余七个服务应在运行。
 
 ## 配置和日志
 
@@ -78,24 +84,24 @@ docker @dc logs --tail 30 api
 & $python -B -X utf8 deploy/stack.py restore-test "deploy/backups/<备份目录>"
 ```
 
-备份仅针对独立部署。请在低峰期执行，此时 API 暂停写入并短暂不可用，脚本在复制结束后重启 API 并等待健康检查。不要同时执行迁移、手工写库或多个备份任务。每次备份新建目录，含 PostgreSQL 自定义格式转储、各格式文档原件归档和校验清单。为兼容历史备份，清单仍使用 `pdfs` 和 `pdf_sha256` 字段，涵盖 PDF、DOCX、TXT、MD 和 Markdown。没有完整清单的目录不能用于演练。
+备份仅针对独立部署。请在低峰期执行，此时 API 暂停写入并短暂不可用，脚本在复制结束后重启 API 并等待健康检查。不要同时执行迁移、手工写库或多个备份任务。每次备份新建目录，含 PostgreSQL 自定义格式转储、各格式文档原件归档和校验清单。为兼容历史备份，清单仍使用 `pdfs` 和 `pdf_sha256` 字段，涵盖 PDF、DOCX、TXT、MD、Markdown、PNG、JPG 和 JPEG。没有完整清单的目录不能用于演练。
 
 备份包含用户密码哈希、聊天内容和文档原文，未加密。请限制访问并加密保存异地副本，仅恢复来自可信来源的备份。部署凭证、证书和模型权重另行管理。当前命令按需运行，未设置定时任务或异地上传。
 
 `restore-test` 创建空的临时 PostgreSQL 与文档卷，校验 SHA-256、表行数、向量数、迁移版本、文档大小及逐文件内容，再用应用账号读取向量表。演练结束时清理这次创建的临时项目。该命令不会覆盖正在使用的数据，灾难切换需在单独部署上进行。
 
-## 使用示例 PDF 验证 API
+## 使用示例文档验证 API
 
-已有镜像后执行 `& $python -B -X utf8 deploy/check_api.py`。脚本会在独立项目中启动数据库、模型和 API，核对 [OpenAPI 快照](../docs/openapi.json)，用两个一次性账号验证全部 38 个操作。它还检查越权请求、流式追问、删除文档后的历史引用和空库拒答。运行结束自动移除本次临时资源。测试不会向本机开发数据库写入样例账号。
+已有镜像后执行 `& $python -B -X utf8 deploy/check_api.py`。脚本会在独立项目中启动数据库、模型、OCR 和 API，核对 [OpenAPI 快照](../docs/openapi.json)，用两个一次性账号验证全部 39 个操作。它还检查越权请求、流式追问、删除文档后的历史引用和空库拒答。运行结束自动移除本次临时资源。测试不会向本机开发数据库写入样例账号。
 
 如果新构建的依赖导致 OpenAPI 描述变化，先比较运行中的 `/openapi.json` 和仓库快照，检查差异后再更新文档。不同版本的 FastAPI 可能对上传字段给出不同的格式注解。
 
 ## 文档问答质量评测
 
-准备本机模型及 `backend/requirements-dev.txt` 后，从仓库根目录执行以下命令。首次运行或后端改动后先构建 API 镜像。评测复用镜像，另建独立的数据库、账号、文档卷与本地模型服务，无需启动主站或配置 DeepSeek。
+准备本机模型及 `backend/requirements-dev.txt` 后，从仓库根目录执行以下命令。首次运行或后端改动后先构建 API 和 OCR 镜像。评测复用镜像，另建独立的数据库、账号、文档卷与本地模型服务，无需启动主站或配置 DeepSeek。
 
 ```powershell
-docker compose -p docpilot-stack --env-file deploy/stack.env.example -f deploy/compose.yaml build api
+docker compose -p docpilot-stack --env-file deploy/stack.env.example -f deploy/compose.yaml build api ocr
 & $python -B -X utf8 -m unittest discover -s deploy/quality
 & $python -B -X utf8 deploy/evaluate_rag.py --check
 ```
@@ -114,7 +120,7 @@ npm.cmd --prefix deploy/e2e ci --ignore-scripts --no-audit --no-fund
 & $python -B -X utf8 deploy/stack.py e2e
 ```
 
-浏览器测试默认使用本机端口 8449，可通过 `E2E_PORT` 修改。测试为两个阶段创建独立的临时 Compose 项目，先通过 Chrome 注册、上传 PDF、DOCX、TXT 和 Markdown，检索并追问、验证联合问答、对比分析、原文引用和移动端管理，再从问答期间生成的备份恢复并校验。仅在测试浏览器中信任经过校验的服务器公钥。测试不会保留账号、文件和临时备份。
+浏览器测试默认使用本机端口 8449，可通过 `E2E_PORT` 修改。测试为两个阶段创建独立的临时 Compose 项目，先通过 Chrome 注册、上传 PDF、DOCX、TXT、Markdown、PNG 和混合扫描 PDF，检索并追问、验证联合问答、对比分析、原文引用和移动端管理，再从问答期间生成的备份恢复并校验。仅在测试浏览器中信任经过校验的服务器公钥。测试不会保留账号、文件和临时备份。
 
 ## 云端配置预检
 
