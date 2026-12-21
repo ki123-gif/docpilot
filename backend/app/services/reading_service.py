@@ -14,7 +14,7 @@ from app.models import Document, DocumentChunk, KnowledgeBase
 from app.schemas.document import Digest, Passage, Section
 from app.schemas.rag import Answer, Source
 from app.services.document_service import get_document
-from app.services.lexical import analyze, normalize, terms as _terms
+from app.services.lexical import analyze, code_pattern, normalize, terms as _terms, wording_lookup
 
 # Full sentences or bounded exact subspans. Never join across a page or invent a page number.
 _SENTENCES = re.compile(r"[^\n。！？!?；;]{1,160}?(?:[。！？!?；;]+|(?<=\.)(?=\s)|(?=\n|$))|[^\n。！？!?；;]{1,160}")
@@ -191,37 +191,43 @@ def overview(db: Session, owner: UUID, base: UUID, document_id: UUID) -> Digest:
     return extract(chunks)
 
 
-_LOOKUP = re.compile(r'文中(如何描述|称谁为)[“「"]([^”」"\n]{3,100})[”」"][？?]?')
 _ESCAPE = str.maketrans({c: "\\" + c for c in "\\`*_[]<>|~$#!&"})
 
 
 def lookup_answer(question: str, sources: list[Source]) -> Answer | None:
     """Answer explicit wording lookups with a contiguous excerpt from one chunk."""
-    lookup = _LOOKUP.fullmatch(question)
-    if not lookup or not analyze(question).phrases:
+    lookup = wording_lookup(question)
+    code = code_pattern(question)
+    if not lookup or not (code or analyze(question).phrases):
         return None
-    kind, phrase = lookup.groups()
+    kind, phrase = lookup
     wanted = normalize(phrase)
     for source in sources:
         # A PDF line break may be in the middle of a word. Retain the exact
         # character span, never joining separate paragraphs, chunks or pages.
-        pattern = r"[^\n]+(?:\n[^\n]+)*" if source.filename.lower().endswith(".pdf") else r"[^\n]+"
+        pattern = (r"[^\r\n]+(?:\r?\n(?![ \t　]*\r?\n)[^\r\n]+)*"
+                   if source.filename.lower().endswith(".pdf") else r"[^\r\n]+")
         for paragraph in re.finditer(pattern, source.text):
             body = paragraph.group()
             sentences = list(re.finditer(r"[^。！？!?；;]+[。！？!?；;]*", body))
             for i, match in enumerate(sentences):
                 sentence = normalize(match.group())
-                if wanted not in sentence:
+                if wanted not in sentence or (code and not re.search(code, match.group().lower())):
                     continue
                 if kind == "称谁为" and not re.search(r"[他她]是" + re.escape(wanted), sentence):
                     continue
                 start = match.start()
                 if sentence.startswith(("他", "她", "它")) or kind == "称谁为":
-                    if i == 0 or len(sentences[i - 1].group().strip()) < 4:
+                    if i and len(sentences[i - 1].group().strip()) >= 4:
+                        start = sentences[i - 1].start()
+                    elif kind == "称谁为":
                         continue
-                    start = sentences[i - 1].start()
                 quote = body[start:match.end()].strip()
-                if not len(wanted) + 2 < len(normalize(quote)) <= 320:
+                # An exact sentence is enough for a verbatim lookup, not an identity.
+                size = len(normalize(quote))
+                if size > 320 or (size <= len(wanted) + 2 and not (
+                    match.group().strip().endswith(("。", "！", "？")) and not code
+                )):
                     continue
                 citation = source.model_copy(update={"text": quote})
                 return Answer(answer="**原文摘录**\n\n" + quote.translate(_ESCAPE),

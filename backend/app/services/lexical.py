@@ -15,6 +15,29 @@ _GENERIC = {
 _END = re.compile(r"(?:包括哪些内容|是多久|是多少|是什么|有哪些|有哪些要点|是指什么)$")
 
 
+# Wording queries are independent of previous turns, even after a pronoun question.
+_LOOKUP = re.compile(
+    r'(?:请问[，,]?\s*)?(?:文中|原文中?|文章中|文档中)(?:是)?'
+    r'(如何描述|怎么描述|怎样描述|称谁为)\s*[“「『"]([^”」』"\n]{3,100})[”」』"](?:的)?[？?。]?'
+)
+
+
+def wording_lookup(question: str) -> tuple[str, str] | None:
+    match = _LOOKUP.fullmatch(question.rsplit("\n本次追问：", 1)[-1].strip())
+    return (match[1], match[2]) if match else None
+
+
+def code_pattern(question: str) -> str | None:
+    """Allow explicit short identifiers, never generic 3-letter words or substrings."""
+    lookup = wording_lookup(question)
+    if not lookup:
+        return None
+    code = lookup[1].lower()
+    if re.fullmatch("[a-z0-9]{3}", code) and not code.isdigit() and not code.isalpha():
+        return rf"(^|[^a-z0-9_]){code}([^a-z0-9_]|$)"
+    return None
+
+
 def normalize(text: str) -> str:
     return text.lower().translate(_REMOVE_SPACING)
 

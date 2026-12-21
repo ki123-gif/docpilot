@@ -4,7 +4,7 @@ from alembic import context
 
 from app.db.base import Base
 from app.db.session import get_engine
-import app.models
+import app.models  # noqa: F401 - Register all ORM tables in Base.metadata for Alembic.
 
 
 config = context.config

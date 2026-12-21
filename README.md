@@ -94,7 +94,7 @@
 
 [查看 GitHub Actions](https://github.com/ki123-gif/docpilot/actions/workflows/ci.yml) · [本机复验步骤](docs/verification.md#持续集成与本机复验)
 
-提交到 `main` 或更新拉取请求时，自动检查前端、空库迁移、离线后端测试和生产镜像构建。只需 Docker 和安装好开发依赖的 Python 环境，即可用 `python deploy/test_backend.py` 在临时库中复验后端。
+提交到 `main` 或更新拉取请求时，自动检查前端、[后端依赖锁](deploy/README.md#后端依赖与代码检查)、Ruff、空库迁移、离线后端测试和生产镜像构建。只需 Docker 和安装好开发依赖的 Python 环境，即可用 `python deploy/test_backend.py` 在临时库中复验后端。
 
 ## 在本机复现问答
 

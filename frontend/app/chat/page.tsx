@@ -7,9 +7,12 @@ import Markdown from "./markdown";
 import { ScopePicker, overviewQuestion } from "./scope-picker";
 import { ThreadHistory } from "./thread-history";
 import { MessageTools, ReplayDialog, type Replay } from "./message-tools";
-import { useState, useRef, useEffect, type FormEvent } from "react";
+import { useCallback, useMemo, useState, useRef, useEffect, type FormEvent } from "react";
+import { useDocuments, useReadingOverview } from "../lib/document-data";
+import { useMessageHistory } from "./use-message-history";
 import {
   ArrowUp,
+  ArrowUpRight,
   ArrowDown,
   CornerDownLeft,
   Lightbulb,
@@ -32,7 +35,6 @@ import {
   stream,
   ApiError,
   problem,
-  indexBase,
   isPdf, isImage, unitOf, scopeName, scopeFiles, type Scope,
   type ChatMode,
   type Digest,
@@ -86,28 +88,28 @@ function Room({ base, list, thread, initial }: { base: Base; list: Base[]; threa
   const path = kb(base.id) + "/conversations";
   const url = "/chat?base=" + base.id;
   const threads = useData<Thread[]>(path, true);
-  const docs = useData<Doc[]>(kb(base.id) + "/documents", true);
+  const docs = useDocuments(kb(base.id) + "/documents");
   const [show, setShow] = useState(false);
   const [search, locate] = useState<{ id: string; term: string }>();
   const [draft, newDraft] = useState(0);
   const [mode, setMode] = useState<ChatMode>("auto");
   const [choice, selectScope] = useState<Scope | null>();
-  const ready = docs.data?.filter((d) => d.status === "ready") || [];
+  const ready = useMemo(() => docs.data?.filter((d) => d.status === "ready") ?? [], [docs.data]);
   const selected = ready.find((d) => d.id === reading?.id);
   const featured = selected ?? (ready.length === 1 ? ready[0] : undefined);
-  const overview = useData<Digest>(featured ? kb(base.id) + "/documents/" + featured.id + "/overview" : null);
-  function setDocument(next: Reading | null) {
+  const overview = useReadingOverview(featured ? kb(base.id) + "/documents/" + featured.id + "/overview" : null);
+  const setDocument = useCallback((next: Reading | null) => {
     const current = new URL(window.location.href);
     current.searchParams.delete("entry");
     if (next) current.searchParams.set("doc", next.id);
     else current.searchParams.delete("doc");
     if (window.location.href !== current.href) window.history.replaceState(null, "", current);
     read(next);
-  }
-  function showReader(next: Reading) {
+  }, []);
+  const showReader = useCallback((next: Reading) => {
     setDocument(next);
     expand(true);
-  }
+  }, [setDocument]);
   function choose(question: string) {
     selectScope(null);
     setMode("auto");
@@ -116,7 +118,7 @@ function Room({ base, list, thread, initial }: { base: Base; list: Base[]; threa
     requestAnimationFrame(() => input.current?.focus());
   }
   const title = threads.data?.find((t) => t.id === thread)?.title;
-  function open(id = "", term = "") {
+  const open = useCallback((id = "", term = "") => {
     locate(term ? { id, term } : undefined);
     selectScope(undefined);
     setShow(false);
@@ -125,7 +127,7 @@ function Room({ base, list, thread, initial }: { base: Base; list: Base[]; threa
     setMode("auto");
     if (!id) newDraft((n) => n + 1);
     router.push(url + (id ? "&thread=" + id : "") + (selected ? "&doc=" + selected.id : ""), { scroll: false });
-  }
+  }, [router, selected, url]);
   const history = <ThreadHistory path={path} threads={threads} active={thread} open={open} />;
   return (
     <div className={"chat-grid" + (selected ? " reading" + (panel ? " expanded" : "") : "")}>
@@ -241,7 +243,9 @@ function Dialogue({
   const chat = mode === "chat";
   const model = generation === "local" ? "本地模型"
     : generation === "deepseek-v4-pro" ? "DeepSeek V4 Pro" : "DeepSeek Flash";
-  const history = useData<Message[]>(thread ? path + "/" + thread + "/messages" : null, true);
+  const log = useRef<HTMLDivElement>(null);
+  const history = useMessageHistory(thread ? path + "/" + thread + "/messages" : null,
+    !!targetMessage || !!search, log);
   const [question, ask] = useState(""),
     [answer, show] = useState(""),
     [error, setError] = useState(""),
@@ -254,12 +258,13 @@ function Dialogue({
   const active = useRef<AbortController | null>(null);
   const mounted = useRef(true);
   const draftId = useRef("");
-  const log = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
-  const messages = [
-    ...(history.data || []),
-    ...saved.filter((m) => !history.data?.some((prev) => prev.id === m.id)),
-  ];
+  const messages = useMemo(() => {
+    if (!history.data?.length) return saved;
+    if (!saved.length) return history.data;
+    const known = new Set(history.data.map((m) => m.id));
+    return [...history.data, ...saved.filter((m) => !known.has(m.id))];
+  }, [history.data, saved]);
   const previous = history.data?.at(-2)?.scope;
   const scope = chat ? undefined : (choice === undefined ? previous : choice) ?? undefined;
   const compare = scope?.task === "compare";
@@ -311,7 +316,7 @@ function Dialogue({
     if ((!targetMessage && !search) || !history.data) return;
     log.current?.querySelector(".search-hit")?.scrollIntoView({ block: "center" });
   }, [search, history.data, targetMessage]);
-  function replay(original: Message, edit: boolean) {
+  const replay = useCallback((original: Message, edit: boolean) => {
     const originalMode = original.mode ?? mode;
     setRetry({
       id: original.id, value: original.content, edit, mode: originalMode, legacy: !original.mode,
@@ -319,7 +324,26 @@ function Dialogue({
       documentId: originalMode === "chat" ? undefined : original.mode
         ? original.document_id ?? undefined : scope ? undefined : selected?.id,
     });
-  }
+  }, [mode, scope, selected?.id]);
+  const busy = !!question;
+  const transcript = useMemo(() => messages.map((m, i) => {
+    const original = m.role === "user" ? m : messages[i - 1];
+    return <Bubble
+      key={m.id}
+      role={m.role}
+      content={m.content}
+      scope={m.role === "user" ? m.scope : original?.scope}
+      citations={m.citations}
+      onCite={(source) => showReader({
+        id: source.document_id, at: { page: source.page_number, quote: source.text },
+      })}
+      docs={docs}
+      ungrounded={m.answered === true && !m.citations.length}
+      hit={m.id === targetMessage || (!!search && m.content.toLowerCase().includes(search.term.toLowerCase()))}
+      tools={<MessageTools path={path} message={m} busy={busy}
+        replay={original?.role === "user" ? () => replay(original, m.role === "user") : undefined} />}
+    />;
+  }), [messages, docs, showReader, targetMessage, search, path, busy, replay]);
   async function send(e: FormEvent, repeat?: Replay) {
     e.preventDefault();
     const value = (repeat?.value ?? text).trim();
@@ -351,15 +375,16 @@ function Dialogue({
         stream(target, value, signal, (part) => show((previous) => previous + part), generation,
           repeat?.mode ?? mode, repeat ? repeat.documentId : selected?.id, repeat?.id, requested);
       let result;
-      try {
-        result = await generate();
-      } catch (e) {
-        if (!(e instanceof ApiError && e.remaining)) throw e;
-        report("正在为文档建立索引…");
-        await indexBase(base.id, signal, (n) =>
-          report(n ? "正在建立索引，剩余 " + n + " 个片段…" : "正在检索文档…"),
-        );
-        result = await generate();
+      // A 409 with remaining chunks is returned before streaming or saving a turn.
+      // Repeating that request continues its exact document scope, unlike /index.
+      for (;;) {
+        try {
+          result = await generate();
+          break;
+        } catch (e) {
+          if (!(e instanceof ApiError && e.status === 409 && e.remaining && e.remaining > 0)) throw e;
+          report("正在建立索引，剩余 " + e.remaining + " 个片段…");
+        }
       }
       commit((previous) => [...previous, result.question, result.answer]);
       if (!thread && !signal.aborted) {
@@ -403,15 +428,24 @@ function Dialogue({
           const gap = el.scrollHeight - el.clientHeight - el.scrollTop;
           follow.current = gap < 55;
           setAway(gap > 110);
+          if (el.scrollTop < 180 && gap > 110) void history.older();
         }}
       >
         <div className="log-inner">
+          {history.olderError && <Notice error={history.olderError} retry={history.older} />}
           {messages.length > 0 && title && title !== messages[0].content && (
             <h2 className="thread-title">{title}</h2>
           )}
           {!messages.length && !question && (
             <div className="intro" key={scope?.task ?? mode}>
-              <Mark />
+              <div className="intro-mark" aria-hidden="true">
+                <svg viewBox="0 0 216 72" fill="none" className="intro-trail">
+                  <path d="M4 43C35 63 68 61 65 42C62 25 41 39 58 53C73 65 89 51 98 44"
+                    stroke="currentColor" strokeDasharray="3 5" strokeWidth="1.6" strokeLinecap="round" />
+                  <path d="M146 17l7-6m-5 17 10-1m-22-19 2-5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                </svg>
+                <Mark />
+              </div>
               <h1>{chat ? "今天想聊什么？" : compare ? "想比较哪些内容？" : "想了解什么？"}</h1>
               <p>
                 {chat
@@ -427,7 +461,7 @@ function Dialogue({
                 <div className={chat ? "suggestions general" : "suggestions"}>
                   {!chat && !scope && !selected && (
                     <button className="btn" onClick={() => showReader({ id: docs[0].id })}>
-                      <BookOpen size={16} />查看全文总结
+                      <BookOpen size={17} aria-hidden="true" />查看全文总结
                     </button>
                   )}
                   {suggestions.map((q) => (
@@ -436,7 +470,7 @@ function Dialogue({
                       className="btn"
                       onClick={() => fillQuestion(q)}
                     >
-                      {q}
+                      <span>{q}</span><ArrowUpRight size={16} aria-hidden="true" />
                     </button>
                   ))}
                 </div>
@@ -448,24 +482,7 @@ function Dialogue({
               )}
             </div>
           )}
-          {messages.map((m, i) => {
-            const original = m.role === "user" ? m : messages[i - 1];
-            return <Bubble
-              key={m.id}
-              role={m.role}
-              content={m.content}
-              scope={m.role === "user" ? m.scope : original?.scope}
-              citations={m.citations}
-              onCite={(source) => showReader({
-                id: source.document_id, at: { page: source.page_number, quote: source.text },
-              })}
-              docs={docs}
-              ungrounded={m.answered === true && !m.citations.length}
-              hit={m.id === targetMessage || (!!search && m.content.toLowerCase().includes(search.term.toLowerCase()))}
-              tools={<MessageTools path={path} message={m} busy={!!question}
-                replay={original?.role === "user" ? () => replay(original, m.role === "user") : undefined} />}
-            />;
-          })}
+          {transcript}
           {question && (
             <>
               <Bubble role="user" content={question} />
@@ -490,8 +507,6 @@ function Dialogue({
           if (el) el.scrollTo({ top: el.scrollHeight, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
         }}><ArrowDown size={17} /></button>}
         <Notice error={error} />
-        {!chat && (!!docs.length || scope) && <ScopePicker docs={docs} active={scope} selected={selected}
-          busy={!!question} cloud={generation !== "local"} change={applyScope} />}
         {missing && <Notice error="所选文档已不可用，请重新选择或退出多文档。" />}
         {!chat && !scope && selected && <button className="scope-label" onClick={() => showReader({ id: selected.id })}>
           <FileText size={14} /><span className="truncate">只问这份文档 · {selected.filename}</span>
@@ -517,6 +532,8 @@ function Dialogue({
               ),
             )}
           </div>
+          {!chat && (!!docs.length || scope) && <ScopePicker docs={docs} active={scope} selected={selected}
+            busy={!!question} cloud={generation !== "local"} change={applyScope} />}
           <span className="chat-model" aria-label={compare ? "本地对比" : "当前模型 " + model}>
             {compare ? "本地对比" : model}
           </span>
@@ -645,7 +662,7 @@ function Bubble({
               <summary>
                 <FileText size={15} />
                 <span className="truncate">{first.filename}</span>
-                {more.length ? (more.length + 1) + " 处原文" : "第 " + first.page_number + " " + unitOf(first.filename)}
+                <span className="source-page">{more.length ? (more.length + 1) + " 处原文" : "第 " + first.page_number + " " + unitOf(first.filename)}</span>
                 <ChevronDown size={15} />
               </summary>
               {[first, ...more].map((c, index) => (

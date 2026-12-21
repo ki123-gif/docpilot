@@ -281,7 +281,10 @@ dialog:has(.quick-open) { width: min(540px, 94vw); }
 .file-filters { display: flex; gap: 8px; padding: 0 22px 17px; }
 .file-filters label { display: flex; min-width: 0; flex: 1; align-items: center; gap: 8px; }
 .file-filters input, .file-filters select { height: 38px; font-size: 13px; }
-.file-filters select:focus-visible { outline: none; }
+.file-filters select:focus-visible, .file-filters label:focus-within,
+.pdf-tools input:focus-visible, .select-docs input[type=search]:focus-visible {
+  outline: 2px solid var(--teal); outline-offset: 2px;
+}
 .file-filters select { width: 116px; }
 @media (max-width: 640px) {
   .file-filters { flex-wrap: wrap; padding: 0 13px 14px; }
@@ -294,10 +297,13 @@ dialog:has(.quick-open) { width: min(540px, 94vw); }
 /* Chat input, prompts and scroll controls */
 .compose-wrap { position: relative; }
 .composer { background: white; transition: border-color .18s, box-shadow .18s; }
-.composer:focus-within { box-shadow: 0 0 0 3px #0f9e8815, 0 8px 28px #164e4610; }
+.composer:focus-within {
+  border-color: var(--teal);
+  box-shadow: 0 0 0 3px #0f9e8815, 0 8px 28px #164e4610;
+}
 .composer textarea {
   field-sizing: content;
-  min-height: 3.2em;
+  min-height: var(--draft-height, 3.2em);
   max-height: min(180px, 22dvh);
   overflow-y: auto;
 }
@@ -306,7 +312,9 @@ dialog:has(.quick-open) { width: min(540px, 94vw); }
   align-items: center;
   gap: 7px;
 }
-.compose-actions { flex-wrap: wrap; }
+.compose-actions { flex-wrap: wrap; gap: 10px; }
+.compose-actions small { font-variant-numeric: tabular-nums; }
+.send:not(:disabled) { box-shadow: 0 3px 8px #08796d26; }
 .ideas-trigger, .undo-fill {
   min-height: 32px;
   font-size: 13px;
@@ -356,6 +364,11 @@ dialog:has(.quick-open) { width: min(540px, 94vw); }
 @media (max-width: 1150px) {
   .compose-actions .wide { display: none; }
 }
+@media (max-width: 600px) {
+  .ideas-trigger, .undo-fill { min-height: 38px; }
+  .chat-modes button { min-height: 36px; }
+  .to-latest { width: 40px; height: 40px; top: -48px; }
+}
 @media (max-width: 420px) {
   .ideas-trigger { padding-inline: 7px; font-size: 12px; }
   .compose-actions { gap: 4px; }
@@ -400,8 +413,8 @@ dialog:has(.quick-open) { width: min(540px, 94vw); }
   .drop.drag svg { animation: lift .85s ease-in-out infinite; }
   .file-queue progress::-webkit-progress-value { transition: width .2s ease-out; }
   @media (hover: hover) and (pointer: fine) {
-    .stats .panel:hover, .base-card:hover, .btn:not(:disabled):hover, .suggestions button:hover {
-      translate: 0 -2px;
+    .stats .panel:hover, .base-card:hover, .suggestions button:not(:disabled):hover {
+      translate: 0 -1px;
       box-shadow: 0 7px 18px #14493f12;
     }
     .rail nav a:hover svg, .source-jump:hover svg { translate: 2px 0; }
@@ -409,6 +422,15 @@ dialog:has(.quick-open) { width: min(540px, 94vw); }
     .drop:not(:disabled):hover svg { translate: 0 -4px; }
     .send:not(:disabled):hover svg { translate: 0 -2px; }
     .message-tools button:not(:disabled):hover { translate: 0 -1px; }
+    .suggestions .btn:hover > svg:last-child { translate: 2px -2px; color: var(--teal); }
+    .reading-questions button:hover, .digest-point:hover { background: #fcfffe; }
+  }
+  .suggestions .btn > svg:last-child, .sources summary > svg:last-child {
+    transition: translate .16s ease-out, transform .16s ease-out, color .16s;
+  }
+  .intro-trail path:first-child { animation: trail .75s ease-out; }
+  .intro-mark > svg:last-child {
+    animation: appear .28s ease-out;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -63,11 +63,12 @@ function formatOf(name: string) {
   const extension = name.split(".").at(-1)?.toLowerCase();
   return extension === "markdown" ? "md" : extension;
 }
+const byName = new Intl.Collator("zh-CN", { numeric: true });
 export function filterFiles(docs: Doc[], filters: Filters) {
   const query = filters.text.trim().toLowerCase();
   const rows = docs.filter((d) =>
     (!filters.format || filters.format === formatOf(d.filename)) && d.filename.toLowerCase().includes(query));
-  if (filters.sort === "name") rows.sort((a, b) => a.filename.localeCompare(b.filename, "zh-CN", { numeric: true }));
+  if (filters.sort === "name") rows.sort((a, b) => byName.compare(a.filename, b.filename));
   if (filters.sort === "size") rows.sort((a, b) => b.size_bytes - a.size_bytes);
   return rows;
 }

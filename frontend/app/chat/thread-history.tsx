@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { Ellipsis, MessageSquare, Pencil, Pin, PinOff, Search, Trash2, X } from "lucide-react";
 import { api, problem, useData, type Thread } from "../lib/api";
 import { Busy, Confirm, Modal, Notice } from "../ui/common";
 
-export function ThreadHistory({ path, threads, active, open }: {
+export const ThreadHistory = memo(function ThreadHistory({ path, threads, active, open }: {
   path: string;
   threads: ReturnType<typeof useData<Thread[]>>;
   active: string;
@@ -126,4 +126,4 @@ export function ThreadHistory({ path, threads, active, open }: {
       )}
     </div>
   );
-}
+});

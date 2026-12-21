@@ -81,10 +81,10 @@ def delete_conversation(knowledge_base_id: UUID, conversation_id: UUID, user: Cu
 @router.get("/{conversation_id}/messages", response_model=list[MessageResponse])
 def list_messages(
     knowledge_base_id: UUID, conversation_id: UUID, user: CurrentUser, db: Database,
-    offset: Offset = 0, limit: Limit = 50,
+    offset: Offset = 0, limit: Limit = 50, latest: bool = False,
 ):
-    """按 position 从早到晚读取历史消息。引用保留回答当时的原文和页码。"""
-    return service.list_messages(db, user.id, knowledge_base_id, conversation_id, offset, limit)
+    """按时间正序返回消息。latest=true 时从末尾计算分页范围，页内仍是正序。"""
+    return service.list_messages(db, user.id, knowledge_base_id, conversation_id, offset, limit, latest)
 
 
 def _prepare(

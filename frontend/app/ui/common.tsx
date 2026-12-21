@@ -6,11 +6,14 @@ import {
   X,
   FolderOpen,
   FileText,
+  FileImage,
+  FileType2,
+  NotebookText,
   MessagesSquare,
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { problem, type Base, type Doc } from "../lib/api";
+import { isImage, isPdf, problem, type Base, type Doc } from "../lib/api";
 export function Mark() {
   return (
     <svg width="36" height="36" viewBox="0 0 40 40" aria-hidden="true">
@@ -195,10 +198,15 @@ export function Status({ status, task }: { status: Doc["status"]; task?: Doc["ta
     </span>
   );
 }
-export function MiniIcon({ chat = false }: { chat?: boolean }) {
+export function MiniIcon({ chat = false, name = "" }: { chat?: boolean; name?: string }) {
+  const [Icon, color] = chat ? [MessagesSquare, "chat-icon"] as const
+    : isImage(name) ? [FileImage, "image-icon"] as const
+    : isPdf(name) ? [FileText, "file-icon"] as const
+    : name.toLowerCase().endsWith(".docx") ? [FileType2, "word-icon"] as const
+    : [NotebookText, "text-icon"] as const;
   return (
-    <span className={chat ? "mini chat-icon" : "mini file-icon"}>
-      {chat ? <MessagesSquare size={18} /> : <FileText size={18} />}
+    <span className={"mini " + color} aria-hidden="true">
+      <Icon size={19} />
     </span>
   );
 }

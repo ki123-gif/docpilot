@@ -78,7 +78,7 @@ C = K/conversations/{conversation_id}
 | `POST K/documents?background=true` | 202 | 与同步上传使用相同的文件字段。原件和任务入库后立即返回文档对象 |
 | `POST D/task?action=cancel` | 200 | 取消处理中或等待中的任务，保留原件和已提交的进度 |
 | `POST D/task?action=retry` | 200 | 重新排队处理失败或取消的文档，返回更新后的对象 |
-| `GET K/documents` | 200 | 文档列表和处理状态 |
+| `GET K/documents` | 200 | 文档列表和处理状态。可重复传 `ids` 筛选当前库的文档，每次最多 50 个 UUID。先筛选再分页，批量查询时请设置相应的 `limit` |
 | `GET D` | 200 | 文档元数据、页数或段数、文本块数和错误信息 |
 | `GET D/chunks` | 200 | 文本块、原始页码或段号和块序号。可用 `page_number`（从 1 起）先按页或段筛选，再用 `offset` 和 `limit` 分页 |
 | `GET D/pdf` | 200 | 仅限本人已就绪的 PDF，其余格式返回 404。返回 `application/pdf`，禁止缓存 |
@@ -118,7 +118,7 @@ PDF 的 `page_number` 从 1 开始，保留原页码。其余格式以最多 800
 | `GET C` | 200 | 标题、置顶状态、消息数量和时间 |
 | `PATCH C` | 200 | 传 `{"title":"借阅记录","pinned":true}`，至少提供一项。标题去除首尾空白后为 1–100 字符 |
 | `DELETE C` | 204 | 删除对话及消息、引用快照 |
-| `GET C/messages` | 200 | 按 `position` 从早到晚读取 |
+| `GET C/messages` | 200 | 默认从最早消息开始。`latest=true` 时从最新消息计算 `offset` 和 `limit`，返回的页内消息仍按 `position` 从早到晚排列 |
 | `PATCH C/messages/{message_id}/feedback` | 200 | 传 `{"feedback":"helpful"}`、`{"feedback":"unhelpful"}` 或 `{"feedback":null}`。只能评价回答，返回更新后的消息 |
 | `POST C/messages` | 201 | 同步保存问答，返回 `question` 和 `answer` 两个消息对象 |
 | `POST C/messages/stream` | 200 | POST 问题 JSON，读取 `text/event-stream`，完成后保存问答 |
@@ -165,7 +165,7 @@ PDF 的 `page_number` 从 1 开始，保留原页码。其余格式以最多 800
 
 - **401 / 403**　检查登录状态。浏览器另需检查请求是否同源，以及是否携带网关头。
 - **404**　资源不存在或不属于当前用户。跨账号请求不透露其他用户的资源细节。
-- **409**　邮箱重复、向量尚未全部写入，或推理期间对话及来源被修改。仅在 `detail.remaining` 为正数时继续补索引。对话冲突先刷新历史。
+- **409**　邮箱重复、向量尚未全部写入，或推理期间对话及来源被修改。仅在 `detail.remaining` 为正数时继续补索引。此时尚未写入问答，网页会重试原请求，沿用单篇或多篇文档范围。手动调用 `K/index` 仍会处理全库。对话冲突先刷新历史。
 - **413 / 415 / 422**　检查文件大小、格式和输入。文档提取失败可能已留下 `failed` 记录，读取 `detail.document_id` 后再决定是否清理。
 - **502 / 503 / 504**　检查模型响应、数据库、存储和超时。不要盲目重发写请求。
 - **200 且 `answered=false`**　没有足够依据或摘录核验未通过。引用列表为空，用户可以换问法或补充文档。

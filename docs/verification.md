@@ -88,7 +88,7 @@
 | 任务 | 检查内容 |
 | --- | --- |
 | frontend | Node 24 安装锁定依赖，生成 Next.js 路由类型，执行 TypeScript 和 ESLint |
-| backend | Python 3.14 检查依赖，启动临时 PostgreSQL 17 + pgvector，执行全部迁移和离线 pytest |
+| backend | Python 3.14 校验安装包哈希和依赖一致性，复核两份锁文件，执行 Ruff 和评测脚本测试，再用临时 PostgreSQL 17 + pgvector 验证迁移及离线 pytest（含 OpenAPI 快照比对） |
 | images | 检查 Git 跟踪路径和两个配置模板，验证 Compose 配置，构建 API、OCR 和 Web 生产镜像 |
 
 在仓库根目录使用 PowerShell。需要已安装开发依赖的 Python 环境、Docker Linux 容器和 Node 24。后端脚本将源文件复制到临时目录，随机生成测试密码，只绑定回环地址的临时端口，完成后停止并移除测试容器。无需准备开发数据库、模型权重或 DeepSeek 密钥。
@@ -96,7 +96,11 @@
 ```powershell
 $python = ".\backend\.venv\Scripts\python.exe"
 & $python -B deploy/check_repo.py
+& $python -m pip install --require-hashes --only-binary=:all: -r backend/requirements-dev.txt
 & $python -m pip check
+& $python -B deploy/lock_backend.py --check
+& $python -m ruff check backend deploy
+& $python -B -m unittest discover -s deploy/quality
 & $python -B deploy/test_backend.py
 Push-Location frontend
 npm ci --no-audit --no-fund
@@ -136,6 +140,24 @@ docker build -t docpilot-web:ci frontend
 - Chrome 验证图片筛选、原图放大与缩小、扫描页文字展开、划词填入草稿，以及 390 和 1370 像素宽度下的布局。独立恢复验证 6 份原件的校验值及 8 个文本块和向量、2 条对话、8 条消息、2 条收藏或笔记。
 - 另用升级前的备份在空卷演练从 `f42c08b571ae` 升级。上述合成样本只验证功能，无法据此推算真实扫描件识别准确率。
 
+## 长对话与文档处理性能
+
+`deploy/stack.py e2e` 先在独立浏览器上下文执行 [performance.cjs](../deploy/e2e/performance.cjs)。用内存响应模拟 240 份文档（其中 1 份正在建立索引）和 160 条历史消息。浏览器宽度为 1370 像素。该部分不写入账号或业务数据，后续浏览器流程使用临时部署的真实 API。
+
+| 检查项 | 优化前 4de8a6d | 优化后 |
+| --- | ---: | ---: |
+| 普通对话首次取回消息数 | 160 | 40 |
+| 模拟输入到下一动画帧的中位耗时 | 44 ms | 8 ms |
+| 文档列表初次加载后，5 秒内的进度请求数 | 9 | 3 |
+| 上述请求累计取回的文档记录数 | 720 | 3 |
+| 在同一知识库依次打开 A、B、A 的摘要请求数 | 3 | 2 |
+
+上翻时，旧消息按首条消息位置向前补载，测试核对 160 条消息和滚动锚点。搜索和收藏回跳仍读取完整历史。摘要在当前知识库页面内最多复用 4 份，离开后不写入持久存储。任务进度按最多 50 个 ID 一批刷新，标签页隐藏时暂停。切回文档管理、上传或删除后仍会核对完整列表。
+
+在同一台机器的本地站点模拟逐字输入，跳过最初两个输入，统计其余 12 次输入事件到下一次动画帧的耗时。该数值受硬件、刷新率和调度影响，不作为通过门槛。这里测量的是界面响应和数据请求量，未测量 DeepSeek 生成速度。
+
+这轮离线后端测试 117 项通过，9 项本地模型用例跳过。独立环境另用本机模型验证全部 39 个 API 操作、Chrome 桌面与移动端流程以及备份恢复。PDF 验收从桌面切换到手机宽度，确认画布更新时文字层仍连接在原页面上，再验证高亮选文填入提问草稿。
+
 ## 复验顺序
 
 在仓库根目录使用 PowerShell。前两条独立验收命令需要已构建的镜像。浏览器回归另需 Chrome、Node.js、Playwright Core、Pillow 和 ReportLab，依赖安装见[运维说明](../deploy/README.md)。
@@ -157,5 +179,5 @@ $env:POSTGRES_PASSWORD = [System.Net.NetworkCredential]::new("", (Read-Host "Loc
 ## 如何解读
 
 - 浏览器测试中的未登录 401、重复注册 409、错误密码 401 均有对应断言。认证流程和接口成功状态分开检查。
-- 本机开发 FastAPI 与 Docker 镜像版本有差异。交付时两边 OpenAPI 唯一差异是上传字段的 `format: binary` 标注，仓库保存 Docker 版。后续重建镜像若出现差异，应先复核版本和接口行为。
+- 早期本机与 Docker 使用不同的 FastAPI 版本，上传字段的 `format: binary` 标注曾有差异。锁定依赖后，两边生成的 27 条路径与仓库快照一致。[离线测试](../backend/tests/test_openapi.py) 会比较整份接口定义。若有差异，先复核依赖版本和接口行为，确认是预期变更后再更新快照。
 - 此次测试不提供准确率、吞吐量、并发上限或上线可用率结论。恢复测试使用新卷，没有覆盖原有数据库。

@@ -178,10 +178,16 @@ def test_relevant_process_question_and_unsupported_benefit(client, library, conn
 def test_reader_queries_only_the_selected_pdf(client, library, connection, monkeypatch):
     path, headers = library
     doc1 = seed_document(connection, path, ["第一份资料"])
-    seed_document(connection, path, ["第二份资料"])
+    other = seed_document(connection, path, ["第二份资料"])
     thread = client.post(path + "/conversations", headers=headers, json={}).json()["id"]
     url = f"{path}/conversations/{thread}/messages"
-    monkeypatch.setattr(model_client, "embed", lambda items: [[1.0, 0.0] for _ in items])
+    embedded = []
+
+    def embed(items):
+        embedded.extend(items)
+        return [[1.0, 0.0] for _ in items]
+
+    monkeypatch.setattr(model_client, "embed", embed)
 
     def generate(q, passages):
         assert passages == ["第一份资料"]
@@ -190,6 +196,9 @@ def test_reader_queries_only_the_selected_pdf(client, library, connection, monke
     monkeypatch.setattr(model_client, "generate_answer", generate)
     response = client.post(url, headers=headers, json={**QUESTION, "document_id": str(doc1)})
     assert response.json()["answer"]["citations"][0]["document_id"] == str(doc1)
+    assert embedded == ["第一份资料", QUESTION["question"]]
+    assert connection.scalar(select(DocumentChunk.embedding).where(DocumentChunk.document_id == other)) is None
+    assert client.post(path + "/index", headers=headers).json() == {"indexed": 1, "remaining": 0}
     assert client.post(url, headers=headers, json={**QUESTION, "document_id": str(uuid4())}).status_code == 404
 
 

@@ -103,7 +103,7 @@ function Dashboard() {
               className="list-item"
               href={`/documents?base=${d.knowledge_base_id}&doc=${d.id}`}
             >
-              <MiniIcon />
+              <MiniIcon name={d.filename} />
               <span className="truncate">
                 <strong>{d.filename}</strong>
                 <small>{library(d.knowledge_base_id)}</small>

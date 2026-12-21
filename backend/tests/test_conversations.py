@@ -133,6 +133,10 @@ def test_history_order_and_pagination_without_documents(client, chat):
     assert [item["position"] for item in history] == [1, 2, 3, 4]
     assert [item["role"] for item in history] == ["user", "assistant"] * 2
     assert client.get(thread + "/messages?offset=1&limit=2", headers=headers).json() == history[1:3]
+    recent = thread + "/messages?latest=true&limit=2"
+    assert client.get(recent, headers=headers).json() == history[-2:]
+    assert client.get(recent + "&offset=2", headers=headers).json() == history[:2]
+    assert client.get(recent + "&offset=4", headers=headers).json() == []
     detail = client.get(thread, headers=headers).json()
     assert detail["message_count"] == 4 and detail["title"] == QUESTION["question"]
     assert client.get(collection, headers=headers).json() == [detail, second]
@@ -573,3 +577,43 @@ def test_stream_literal_description_cites_local_context_without_generation(clien
     assert client.get(thread + "/messages", headers=headers).json()[-1] == result
     who = client.post(base + "/ask", headers=headers, json={"question": "文中称谁为“航天测绘的先行者”？"})
     assert who.json()["answer"] == result["content"]
+
+
+def test_wrong_charge_is_not_streamed_or_saved(client, chat, monkeypatch):
+    base, thread, headers = chat
+    text = "借阅费为10元，押金为50元。"
+    doc = _new_text(client, base, headers, "charges.txt", text)
+    monkeypatch.setattr(model_client, "embed", lambda texts: [[1.0, 0.0] for _ in texts])
+    wrong = "借阅费为50元。"
+
+    async def stream(*_):
+        for n in range(1, len(wrong) + 1):
+            yield model_client.ModelAnswer(answer=wrong[:n], quotes=[text]), False
+        yield model_client.ModelAnswer(answer=wrong, quotes=[text]), True
+
+    monkeypatch.setattr(model_client, "stream_answer", stream)
+    monkeypatch.setattr(model_client, "generate_answer",
+                        lambda *_: model_client.ModelAnswer(answer=wrong, quotes=[text]))
+    body = {"question": "借阅费多少钱？"}
+    assert client.post(base + "/ask", headers=headers, json=body).json()["answer"] == text
+    events = _events(client, thread, headers, body)
+    answer = events[-1][1]["answer"]
+    assert answer["answered"] and answer["content"] == text
+    assert "".join(part["text"] for kind, part in events if kind == "delta") == text
+    assert answer["citations"][0]["document_id"] == doc
+    assert client.get(thread + "/messages", headers=headers).json()[-1] == answer
+
+
+def test_explicit_short_code_matches_only_whole_tokens(client, chat, monkeypatch):
+    base, thread, headers = chat
+    _new_text(client, base, headers, "other.txt", "设备PC01表示离线。")
+    doc = _new_text(client, base, headers, "guide.txt", "设备PC0表示启动成功。")
+    monkeypatch.setattr(model_client, "embed", lambda texts: [
+        [1.0, 0.0] if "如何描述" in t or "PC01" in t else [0.0, 1.0] for t in texts
+    ])
+    monkeypatch.setattr(model_client, "stream_answer", lambda *_: pytest.fail("Expected a literal answer"))
+    body = {"question": "文中如何描述“PC0”？"}
+    hits = client.post(base + "/search", headers=headers, json=body).json()
+    assert [hit["document_id"] for hit in hits] == [doc]
+    result = _events(client, thread, headers, body)[-1][1]["answer"]
+    assert result["answered"] and result["citations"][0]["text"] == "设备PC0表示启动成功。"

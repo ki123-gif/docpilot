@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { CheckCircle2, ChevronDown, Clock3, CircleAlert, CirclePause, Layers3, LoaderCircle, RotateCw, X } from "lucide-react";
 import { api, kb, problem, isImage, type Doc } from "../lib/api";
 import { Notice } from "../ui/common";
@@ -34,7 +34,7 @@ export function failureText(doc: Doc) {
   return "无法提取文字，请检查文件是否为空、损坏或不含文字。";
 }
 
-function TaskRow({ doc, reload }: { doc: Doc; reload: () => void }) {
+const TaskRow = memo(function TaskRow({ doc, reload }: { doc: Doc; reload: () => void }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const cancelled = doc.task === "cancelled";
@@ -73,7 +73,7 @@ function TaskRow({ doc, reload }: { doc: Doc; reload: () => void }) {
       {running ? <X size={14} /> : <RotateCw size={14} />}{label}
     </button>}
   </li>;
-}
+});
 
 export function TaskCenter({ docs, reload }: { docs: Doc[]; reload: () => void }) {
   const [expanded, expand] = useState<boolean>();

@@ -22,6 +22,7 @@ from app.schemas.conversation import (
 )
 from app.schemas.rag import Answer, Question, Source
 from app.services import document_service, model_client, multi_document, rag_service, reading_service
+from app.services.lexical import wording_lookup
 
 
 @dataclass(frozen=True)
@@ -135,18 +136,20 @@ def delete_conversation(db: Session, owner_id: UUID, base_id: UUID, conversation
 
 
 def list_messages(
-    db: Session, owner_id: UUID, base_id: UUID, conversation_id: UUID, offset: int, limit: int
+    db: Session, owner_id: UUID, base_id: UUID, conversation_id: UUID, offset: int, limit: int,
+    latest: bool = False,
 ) -> Sequence[Message]:
     get_conversation(db, owner_id, base_id, conversation_id)
-    return db.scalars(
+    rows = db.scalars(
         select(Message)
         .outerjoin(SavedItem, SavedItem.message_id == Message.id)
         .options(with_expression(Message.bookmark_id, SavedItem.id))
         .where(Message.conversation_id == conversation_id)
-        .order_by(Message.position)
+        .order_by(Message.position.desc() if latest else Message.position)
         .offset(offset)
         .limit(limit)
     ).all()
+    return rows[::-1] if latest else rows
 
 
 def direct_reply(question: str) -> str | None:
@@ -201,17 +204,37 @@ def _chat_history(db: Session, record: Conversation, context_end: int) -> list[d
 
 
 # Scope short references to this thread. Never use earlier answers as evidence.
-_FOLLOW_UP = re.compile(
-    r"^(那[么个]?|它|他[们]?|她[们]?|这[个些项条种里]?|上[述面次]|刚才|具体|再说|还有|"
-    r"(?:文中|为什么说|为什么|请问|那么|关于|请介绍一下|请介绍)(?:提到的)?[他她它]|"
-    r"能否再|能再|what about\b|how about\b|and\b|they\b|it\b)|呢[？?]?$",
+_REFERENCE = re.compile(
+    r"^(?:那|它|[他她](?!人)|这(?:个|些|项|条|种|里|是|要|有|能|怎么|[份篇](?:文档|材料|文章))|"
+    r"上述|上面|上次|刚才|具体|再说|还有|(?:请)?再(?:详细|解释|说明|举例)|"
+    r"(?:文中|为什么说|为什么|请问|关于|请介绍一下|请介绍)(?:提到的)?[他她它](?!人)|"
+    r"能否再|能再|what about\b|how about\b|and\b|they\b|it\b)",
+    re.IGNORECASE,
+)
+_ELLIPSIS = re.compile(
+    r"(?:(?:请问)?(?:最多|最少|一次)?(?:还|能|可以|能否|是否可以|需要|要|是|有){0,2}"
+    r"(?:续借|延长|延期|多少钱|多久|多长时间|几天|多少天|借阅?(?:几|多少)[本册台件套次张份辆](?:图书|书)?|"
+    r"哪些(?:要求|条件|限制|例外)|为什么|怎么[办做])(?:吗|呢)?|"
+    r"[^，。！？,!?]{1,12}呢|how (?:much|long)(?: is it)?|why)",
     re.IGNORECASE,
 )
 
 
+def _is_follow_up(question: str) -> bool:
+    text = question.strip().rstrip("？?!！。")
+    if not text or len(text) > 180 or wording_lookup(text):
+        return False
+    if _REFERENCE.search(text):
+        return True
+    # A complete question ending in 呢 is often a new topic, unlike “正式员工呢”.
+    if text.endswith("呢") and re.search(r"什么|怎么|如何|多少|多久|哪[些里个]", text):
+        text = text[:-1]
+    return bool(_ELLIPSIS.fullmatch(text))
+
+
 def _contextualize(db: Session, record: Conversation, question: str, context_end: int,
                    document_id: UUID | None = None, scope: DocumentScope | None = None) -> str:
-    if not context_end or len(question) > 180 or not _FOLLOW_UP.search(question):
+    if not context_end or not _is_follow_up(question):
         return question
     context = []
     expected_scope = scope.model_dump(mode="json") if scope else None
@@ -219,7 +242,7 @@ def _contextualize(db: Session, record: Conversation, question: str, context_end
         if doc != document_id or selection != expected_scope or (answered and not citations):
             break
         context.append(prior[:180])
-        if not _FOLLOW_UP.search(prior):
+        if not _is_follow_up(prior):
             break
     if not context:
         return question

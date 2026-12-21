@@ -1,0 +1,25 @@
+fastapi>=0.165,<1
+uvicorn[standard]==0.54.0
+
+# Database
+SQLAlchemy>=2.0,<3.0
+psycopg[binary]>=3.2,<4.0
+alembic>=1.13,<2.0
+
+# Configuration
+pydantic>=2.10,<3
+pydantic-settings>=2.0,<3.0
+python-dotenv>=1.0,<2.0
+pwdlib[argon2]>=0.2.1,<1.0
+email-validator>=2.0,<3.0
+
+# Authentication
+PyJWT>=2.10,<3.0
+python-multipart>=0.0.20,<1.0
+
+# PDF extraction
+pypdf>=7.4,<8
+
+# Vector retrieval and model APIs
+pgvector>=0.5.1,<1
+httpx2>=2.18,<3

@@ -52,9 +52,10 @@ def control_task(knowledge_base_id: UUID, document_id: UUID, action: Literal["ca
 
 @router.get("", response_model=list[DocumentResponse])
 def list_documents(
-    knowledge_base_id: UUID, user: CurrentUser, db: Database, offset: Offset = 0, limit: Limit = 20
+    knowledge_base_id: UUID, user: CurrentUser, db: Database, offset: Offset = 0, limit: Limit = 20,
+    ids: Annotated[list[UUID] | None, Query(max_length=50)] = None,
 ):
-    return service.list_documents(db, user.id, knowledge_base_id, offset, limit)
+    return service.list_documents(db, user.id, knowledge_base_id, offset, limit, ids)
 
 
 @router.get("/{document_id}", response_model=DocumentResponse)

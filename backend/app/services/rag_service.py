@@ -3,7 +3,7 @@ from time import monotonic
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import Integer, case, cast, false, func, literal, or_, select, update
+from sqlalchemy import Integer, case, cast, false, func, literal, or_, select, true, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -11,7 +11,8 @@ from app.models import Document, DocumentChunk, KnowledgeBase
 from app.schemas.rag import Answer, IndexProgress, Question, Source
 from app.services import model_client, reading_service
 from app.services.knowledge_base_service import get_knowledge_base
-from app.services.lexical import SPACING, analyze
+from app.services.lexical import SPACING, analyze, code_pattern
+from app.services.measurements import checked_answer, supports_measure as supports_measure
 
 
 # Bound synchronous work per request. A successful batch survives retries.
@@ -83,13 +84,17 @@ def _ranked_chunks(scope, query_vector, question: str, balanced: bool):
     distance = DocumentChunk.embedding.cosine_distance(query_vector)
     # Calculate vector scores and normalize text once per eligible chunk. Only IDs
     # and scores leave this stage; source text is fetched verbatim for finalists.
+    code = code_pattern(question)
+    if code:
+        # A near-identical equipment code is not evidence for a literal lookup.
+        scope = (*scope, func.lower(DocumentChunk.content).regexp_match(code))
     candidates = select(
         DocumentChunk.id, DocumentChunk.document_id,
         (1.0 - distance).label("similarity"),
         func.translate(func.lower(DocumentChunk.content), SPACING, "").label("body"),
     ).where(*scope).cte("candidates").prefix_with("MATERIALIZED")
     c = candidates.c
-    exact = or_(false(), *(func.strpos(c.body, p) > 0 for p in query.phrases))
+    exact = true() if code else or_(false(), *(func.strpos(c.body, p) > 0 for p in query.phrases))
     hits = sum((cast(func.strpos(c.body, t) > 0, Integer) for t in query.terms), literal(0))
     scored = select(
         c.id, c.document_id, c.similarity, exact.label("exact"), hits.label("hits"),
@@ -122,8 +127,9 @@ def _ranked_chunks(scope, query_vector, question: str, balanced: bool):
 
 def search(db: Session, owner_id: UUID, base_id: UUID, request: Question,
            document_id: UUID | None = None, *, document_ids: list[UUID] | None = None) -> list[Source]:
-    progress = (index_chunks(db, owner_id, base_id, only=document_ids) if document_ids
-                else index_chunks(db, owner_id, base_id))
+    # Index only the same sources we will search, including single-document reading.
+    selected = [document_id] if document_id is not None else document_ids
+    progress = index_chunks(db, owner_id, base_id, only=selected)
     if progress.remaining:
         raise HTTPException(
             409, {"message": "Run POST /index again to finish indexing.", "remaining": progress.remaining}
@@ -152,31 +158,7 @@ def insufficient_answer() -> Answer:
     return Answer(answer="当前知识库中没有找到足够的原文依据。", answered=False, citations=[])
 
 
-_ASK_AMOUNT = re.compile(
-    r"多少钱|多少(?:万?元|块钱|美元|欧元|人民币)|(?:单价|价格|售价|费用|收费|费|金额|预算)(?:是|为|要)?多少(?:[？?。，]|$)"
-)
-_MONEY = re.compile(
-    r"[￥¥$€]\s*\d|[\d零一二三四五六七八九十百千万亿两]+\s*(?:美|欧|港|日|万|亿)?元|"
-    r"\d+\s*块钱|免费|免收|不收费|无需付费"
-)
-
-
-_ASK_COUNT = re.compile(r"(?:多少|几)\s*(本|册|台|件|套|次|张|份|辆)")
-_QUANTITY = r"(?:\d+|[零一二三四五六七八九十百千万两]+)\s*"
-
-
-def supports_measure(question: str, evidence: str) -> bool:
-    """Require explicit amounts or count units in the cited evidence."""
-    current = question.rsplit("\n本次追问：", 1)[-1]
-    if _ASK_AMOUNT.search(current) and not _MONEY.search(evidence):
-        return False
-    for unit in _ASK_COUNT.findall(current):
-        if not re.search(_QUANTITY + unit, evidence) and not re.search(r"不限|不设上限|没有数量限制", evidence):
-            return False
-    return True
-
-
-_PDF_WRAP = re.compile(r"(?<=[\u3400-\u9fff])\n(?=[\u3400-\u9fff])")
+_PDF_WRAP = re.compile(r"(?<=[\u3400-\u9fff])[ \t　]*\r?\n[ \t　]*(?=[\u3400-\u9fff])")
 
 
 def _citation(quote: str, sources: list[Source]) -> Source | None:
@@ -193,7 +175,7 @@ def _citation(quote: str, sources: list[Source]) -> Source | None:
     for source in sources:
         if not source.filename.lower().endswith(".pdf") or "\n" not in source.text:
             continue
-        wraps = {m.start() for m in _PDF_WRAP.finditer(source.text)}
+        wraps = {i for m in _PDF_WRAP.finditer(source.text) for i in range(*m.span())}
         offsets = [i for i in range(len(source.text)) if i not in wraps]
         joined = "".join(source.text[i] for i in offsets)
         start = joined.find(quote)
@@ -215,10 +197,11 @@ def grounded_answer(result: model_client.ModelAnswer, sources: list[Source], que
         if citation is None:
             return insufficient_answer()
         citations.append(citation)
-    answer = result.answer
-    evidence = " ".join(source.text for source in citations)
-    if not supports_measure(question, evidence):
+    quotes = [source.text for source in citations]
+    answer = checked_answer(question, result.answer, quotes)
+    if answer is None:
         return insufficient_answer()
+    evidence = " ".join(quotes)
     numbers = set(re.findall(r"\d+(?:\.\d+)?", answer))
     if not numbers.issubset(re.findall(r"\d+(?:\.\d+)?", evidence)) or re.fullmatch(r"[\d.,%]+", answer):
         # Keep units and avoid silently substituting model-generated numbers.

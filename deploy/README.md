@@ -30,7 +30,23 @@ Get-FileHash -Algorithm SHA256 .\backend\storage\models\*.gguf
 docker compose version
 ```
 
-要运行本机 pytest、问答质量评测、API 或浏览器测试时，再执行 `.\backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt`。在 Windows PowerShell 中若 `py` 不可用，可将其替换为已有 Python 解释器路径并去掉 `-3.14`。
+在 Windows PowerShell 中若 `py` 不可用，可将其替换为已有 Python 解释器路径并去掉 `-3.14`。
+
+## 后端依赖与代码检查
+
+运行本机 API、pytest、问答质量评测或浏览器测试前，在仓库根目录执行以下命令。建议使用干净的虚拟环境，pip 会保留环境里不相关的旧包。
+
+```powershell
+$python = ".\backend\.venv\Scripts\python.exe"
+& $python -m pip install --require-hashes --only-binary=:all: -r backend/requirements-dev.txt
+& $python -m pip check
+& $python -m ruff check backend deploy
+```
+
+- `backend/requirements.in` 声明运行时依赖，`backend/requirements-dev.in` 声明额外的测试和检查工具。生产镜像只安装 `requirements.txt`。开发锁 `requirements-dev.txt` 引用同一份运行时锁，并保留 Windows 和 Linux 的条件依赖。
+- 新增或修改依赖时编辑对应的 `.in` 文件，运行 `& $python -B deploy/lock_backend.py`。默认保留兼容的已锁版本。只在计划集中升级时加 `--upgrade`。直接固定的版本需要先在输入文件里修改。
+- 检查两份 `.txt` 的版本与哈希变化，重新安装，按[验证步骤](../docs/verification.md)运行测试，将修改过的输入文件和锁文件一起提交。请勿手动修改生成的锁文件。
+- `& $python -B deploy/lock_backend.py --check` 在临时目录重新解析并检查差异，不写回项目。生成和复核需要访问 PyPI 或已填充的 uv 缓存。Ruff 规则见仓库根目录的 `ruff.toml`。
 
 ## 本地启动
 

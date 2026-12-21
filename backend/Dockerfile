@@ -5,7 +5,7 @@ COPY requirements.txt ./
 ARG PYTHON_INDEX=https://pypi.org/simple
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install --index-url "$PYTHON_INDEX" --disable-pip-version-check \
-    -r requirements.txt uvicorn==0.54.0 && pip check
+    --require-hashes --only-binary=:all: -r requirements.txt && pip check
 RUN mkdir -p /data/documents && chown 10001:10001 /data/documents
 COPY alembic.ini ./
 COPY alembic ./alembic

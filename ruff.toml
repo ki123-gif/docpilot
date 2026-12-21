@@ -1,0 +1,10 @@
+# Keep deploy scripts compatible with the documented host Python minimum.
+target-version = "py311"
+extend-exclude = ["backend/storage", "deploy/local", "deploy/backups"]
+
+[lint]
+select = ["E4", "E7", "E9", "F", "B", "ASYNC"]
+
+[lint.flake8-bugbear]
+# FastAPI evaluates these dependency declarations when registering a route.
+extend-immutable-calls = ["fastapi.Depends"]

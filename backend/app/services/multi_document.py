@@ -113,7 +113,7 @@ def _table(names: dict[UUID, str], sources: list[Source], *, compare: bool) -> A
     if count < len(names):
         lines += ["", "部分文档缺少匹配原文，不能据此判断其中没有相关规定。"]
     lines += ["", "| 文档 | 相关原文 |", "| --- | --- |"]
-    for label, (key, name) in zip("甲乙丙丁", names.items()):
+    for label, (key, name) in zip("甲乙丙丁", names.items(), strict=False):
         text = "　".join(_literal(s.text) for s in groups[key]) or "未找到足够依据"
         lines.append(f"| {label} · {_literal(name)} | {text} |")
     return Answer(answer="\n".join(lines), answered=True,

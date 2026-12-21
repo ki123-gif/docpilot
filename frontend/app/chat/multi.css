@@ -6,15 +6,19 @@
   color: var(--teal);
   font-size: 13px;
   border-radius: 9px;
-  margin-bottom: 7px;
 }
+.scope-picker.scoped { order: -1; flex: 1 0 100%; }
+.scope-picker.scoped .scope-trigger { flex: 1; }
+.scope-picker.scoped .scope-trigger span { max-width: none; text-align: left; }
 .scope-picker.scoped, .scope-picker:hover { background: var(--mint); }
 .scope-trigger, .scope-clear {
   display: flex;
   align-items: center;
   min-width: 0;
   gap: 7px;
-  padding: 7px 8px;
+  padding: 7px 10px;
+  min-height: 38px;
+  border-radius: 8px;
 }
 .scope-trigger b, .scope-clear { flex: none; }
 .scope-trigger span { max-width: 380px; }
@@ -100,11 +104,25 @@
 }
 .multi-answer .sources > small, .multi-answer .sources details[open] { grid-column: 1/-1; }
 .multi-answer .sources details { max-width: none; margin-top: 0; min-width: 0; }
-.multi-answer .sources summary span { flex: 1; }
 .multi-answer .markdown th:first-child { min-width: 7em; }
 .multi-answer .markdown td:first-child { color: var(--deep); }
 @media (max-width: 600px) {
-  .scope-trigger { padding: 6px; }
-  .scope-picker { margin-bottom: 5px; }
+  .scope-trigger { padding: 6px; min-height: 40px; }
   .scope-clear { padding: 10px; }
+}
+@container chat (max-width: 580px) {
+  .scope-extra, .scope-picker:not(.scoped) .scope-trigger > svg:first-child { display: none; }
+  .scope-trigger { padding-inline: 5px; gap: 3px; }
+  .scope-picker:not(.scoped) { color: var(--deep); }
+  .chat-options { gap: 5px; }
+  .chat-modes button { padding-inline: 8px; gap: 4px; }
+}
+@container chat (max-width: 410px) {
+  .chat-options:has(.scope-picker:not(.scoped)) .chat-modes svg { display: none; }
+}
+@container chat (max-width: 356px) {
+  .scope-picker:not(.scoped) .scope-trigger > span { display: none; }
+  .scope-picker:not(.scoped) .scope-trigger > svg:first-child { display: block; }
+  .chat-modes button { padding-inline: 6px; }
+  .chat-model { gap: 4px; font-size: 11.5px; }
 }

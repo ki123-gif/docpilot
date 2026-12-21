@@ -32,7 +32,7 @@ def get_current_user(
         user_id = UUID(payload["sub"])
 
     except (InvalidTokenError, ValueError, TypeError):
-        raise credentials_exception
+        raise credentials_exception from None
 
     user = db.get(User, user_id)
 

@@ -65,26 +65,39 @@ function ScanText({ path, page }: { path: string; page: number }) {
 
 function Sheet({ pdf, location, zoom, ocr }: { pdf: PDF; location: Location; zoom: number; ocr: boolean }) {
   const box = useRef<HTMLDivElement>(null);
+  const surface = useRef<{ paper: HTMLDivElement; text: HTMLDivElement; layer: TextLayer } | null>(null);
   const [width, resize] = useState(0);
   const [status, report] = useState("loading");
   useEffect(() => {
-    const observer = new ResizeObserver(([entry]) => resize(Math.floor(entry.contentRect.width)));
+    let timer: ReturnType<typeof setTimeout>;
+    let measured = 0;
+    const observer = new ResizeObserver(([entry]) => {
+      const next = Math.floor(entry.contentRect.width);
+      if (next < 1 || next === measured) return;
+      clearTimeout(timer);
+      if (!measured) resize(next);
+      else timer = setTimeout(() => resize(next), 80);
+      measured = next;
+    });
     observer.observe(box.current!);
-    return () => observer.disconnect();
+    return () => { clearTimeout(timer); observer.disconnect(); };
   }, []);
   useEffect(() => {
     if (width < 1) return;
     const slot = box.current!;
     let stopped = false;
     let render: RenderTask | undefined;
-    let layer: TextLayer | undefined;
+    let building: TextLayer | undefined;
     async function draw() {
       const page = await pdf.file.getPage(location.page);
       if (stopped) return;
       const original = page.getViewport({ scale: 1 });
       const scale = Math.min(width / original.width * zoom, 5000 / Math.max(original.height, original.width));
       const view = page.getViewport({ scale });
-      const paper = document.createElement("div");
+      // Resize the existing text layer in place so a selection survives zoom
+      // and responsive layout changes. Swap in a fresh bitmap only once ready.
+      const current = surface.current;
+      const paper = current?.paper ?? document.createElement("div");
       paper.className = "pdf-paper";
       paper.style.width = view.width + "px";
       paper.style.height = view.height + "px";
@@ -94,16 +107,27 @@ function Sheet({ pdf, location, zoom, ocr }: { pdf: PDF; location: Location; zoo
       canvas.width = Math.ceil(view.width * ratio);
       canvas.height = Math.ceil(view.height * ratio);
       canvas.setAttribute("aria-hidden", "true");
-      const text = document.createElement("div");
-      text.className = "pdf-text";
-      paper.append(canvas, text);
-      slot.replaceChildren(paper);
-      slot.scrollTo(0, 0);
+      const text = current?.text ?? document.createElement("div");
+      if (current) {
+        current.layer.update({ viewport: view });
+      } else {
+        text.className = "pdf-text";
+        paper.append(text);
+        slot.replaceChildren(paper);
+        building = new pdf.lib.TextLayer({ container: text, viewport: view, textContentSource: page.streamTextContent() });
+      }
       render = page.render({ canvas, viewport: view, transform: [ratio, 0, 0, ratio, 0, 0] });
-      layer = new pdf.lib.TextLayer({ container: text, viewport: view, textContentSource: page.streamTextContent() });
-      await Promise.all([render.promise, layer.render()]);
+      await Promise.all([render.promise, building?.render()]);
       if (stopped) return;
-      if (location.quote) highlight(layer.textDivs, location.quote);
+      if (building) {
+        if (location.quote) highlight(building.textDivs, location.quote);
+        surface.current = { paper, text, layer: building };
+        building = undefined;
+        paper.prepend(canvas);
+      } else {
+        paper.querySelector("canvas")!.replaceWith(canvas);
+      }
+      slot.scrollTo(0, 0);
       const mark = text.querySelector("mark");
       if (mark) {
         const r = mark.getBoundingClientRect(), bounds = slot.getBoundingClientRect();
@@ -115,10 +139,9 @@ function Sheet({ pdf, location, zoom, ocr }: { pdf: PDF; location: Location; zoo
     return () => {
       stopped = true;
       render?.cancel();
-      layer?.cancel();
-      slot.replaceChildren();
+      building?.cancel();
     };
-  }, [width, pdf, location, zoom]);
+  }, [width, pdf, location.page, location.quote, zoom]);
   return (
     <>
       {location.quote && (
@@ -182,7 +205,7 @@ export default function PDFReader({ path, location, jump, ocr }: {
         <button className="icon" aria-label="放大" disabled={zoom >= 3} onClick={() => change(zoom + 0.25)}><Plus /></button>
       </div>
       {ocr && <ScanText key={page} path={path} page={page} />}
-      <Sheet pdf={pdf} location={location} zoom={zoom} ocr={ocr} />
+      <Sheet key={JSON.stringify([page, location.quote])} pdf={pdf} location={location} zoom={zoom} ocr={ocr} />
     </>
   );
 }

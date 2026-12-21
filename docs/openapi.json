@@ -791,6 +791,27 @@
               "default": 20,
               "title": "Limit"
             }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "maxItems": 50
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ids"
+            }
           }
         ],
         "responses": {
@@ -1933,7 +1954,7 @@
           "Conversations"
         ],
         "summary": "List Messages",
-        "description": "按 position 从早到晚读取历史消息。引用保留回答当时的原文和页码。",
+        "description": "按时间正序返回消息。latest=true 时从末尾计算分页范围，页内仍是正序。",
         "operationId": "list_messages_api_v1_knowledge_bases__knowledge_base_id__conversations__conversation_id__messages_get",
         "security": [
           {
@@ -1983,6 +2004,16 @@
               "minimum": 1,
               "default": 50,
               "title": "Limit"
+            }
+          },
+          {
+            "name": "latest",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Latest"
             }
           }
         ],

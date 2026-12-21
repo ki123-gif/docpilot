@@ -25,7 +25,7 @@ export function ScopePicker({ docs, active, selected, busy, cloud, change }: {
       }}>
         <Files size={15} />
         {active ? <><b>{scopeName(active)} · {active.ids.length} 份</b>
-          <span className="truncate">{scopeFiles(active, docs)}</span></> : "多文档问答与对比"}
+          <span className="truncate">{scopeFiles(active, docs)}</span></> : <span>多文档<span className="scope-extra">问答与对比</span></span>}
         <ChevronDown size={14} />
       </button>
       {active && <button className="scope-clear" disabled={busy} aria-label="退出多文档" onClick={() => change()}>

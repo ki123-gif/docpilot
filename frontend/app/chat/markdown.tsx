@@ -1,10 +1,11 @@
+import { memo } from "react";
 import ReactMarkdown from "react-markdown";
 import gfm from "remark-gfm";
 import math from "remark-math";
 import katex from "rehype-katex";
 import "katex/dist/katex.min.css";
 
-export default function Markdown({ text }: { text: string }) {
+export default memo(function Markdown({ text }: { text: string }) {
   return (
     <div className="markdown">
       <ReactMarkdown
@@ -21,4 +22,4 @@ export default function Markdown({ text }: { text: string }) {
       >{text}</ReactMarkdown>
     </div>
   );
-}
+});

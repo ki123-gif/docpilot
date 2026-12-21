@@ -26,7 +26,8 @@
   padding: 0 20px;
   flex-shrink: 0;
 }
-.reader-head { height: 68px; }
+.reader-head { height: 64px; }
+.reader-head label:focus-within { outline: 2px solid var(--teal); outline-offset: 2px; border-radius: 6px; }
 .reader-head label { position: relative; min-width: 0; gap: 8px; flex: 1; color: var(--teal); }
 .reader-head select {
   font-weight: 600;
@@ -40,9 +41,10 @@
 .reading-tabs { border-bottom: 1px solid var(--line); gap: 22px; }
 .reading-tabs button {
   gap: 6px;
-  padding: 0 2px 10px;
+  min-height: 42px;
+  padding: 4px 2px 10px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 14px;
   border-bottom: 2px solid transparent;
 }
 .reading-tabs button[aria-pressed=true] { color: var(--teal); border-color: var(--teal); font-weight: 600; }
@@ -55,7 +57,8 @@
   overflow-wrap: anywhere;
 }
 .digest section + section { margin-top: 24px; }
-.digest h3 { font-size: 15px; }
+.digest h3 { font-size: 16px; }
+.digest-summary p, .reading-questions button { font-size: 15px; }
 .digest h3 small { margin-left: 8px; font-weight: 400; }
 .digest-summary {
   background: #e8f5f0;
@@ -84,15 +87,13 @@
 .digest-point { display: grid; gap: 6px; margin-top: 10px; }
 .digest-point span:first-child { gap: 12px; justify-content: space-between; }
 .digest-point small { color: var(--teal); white-space: nowrap; }
-.digest-point span + span { color: #526463; font-size: 13px; line-height: 1.75; }
+.digest-point span + span { color: #435f5c; font-size: 14px; line-height: 1.8; }
 .scope-label {
-  gap: 5px; font-size: 12px; max-width: 100%; color: var(--teal);
-  margin: 0 0 7px; text-align: left;
+  gap: 6px; font-size: 13px; max-width: 100%; color: var(--deep);
+  margin: 0 0 8px; text-align: left;
+  background: var(--mint); border-radius: 8px; padding: 6px 10px;
 }
-.suggestions button.btn {
-  max-width: 100%; height: auto; padding-block: 8px; white-space: normal; overflow-wrap: anywhere;
-}
-.source-jump { margin-bottom: 11px; font-size: 13px; }
+.source-jump { margin-bottom: 8px; font-size: 13px; min-height: 32px; }
 .pdf-tools {
   justify-content: center; gap: 6px; padding: 6px 4px;
   font-size: 13px; color: var(--muted);
@@ -152,7 +153,9 @@
 .markdown .table-scroll, .markdown .katex-display { overflow: auto; }
 .markdown table { border-collapse: collapse; font-size: .92em; min-width: 60%; }
 .markdown :is(th,td) { text-align: left; padding: 6px 11px; border: 1px solid #d4e2df; }
-.markdown th { background: #f0f8f5; }
+.markdown th { background: #edf7f3; font-weight: 600; }
+.markdown tbody tr:nth-child(even) { background: #fafcfb; }
+.markdown td { vertical-align: top; }
 .markdown hr { border-color: var(--line); }
 .upload-digest { padding: 15px 18px; background: white; border-radius: 12px; margin-top: 10px; border: 1px solid var(--line); overflow-wrap: anywhere; }
 .upload-digest p { margin: 6px 0; }
@@ -171,7 +174,10 @@
   .room-bar .selector { flex: 0 1 45%; }
   .room-bar .open-reading svg { display: none; }
   .chat-grid .room-bar { gap: 5px; }
-  .chat-grid .room-bar .short { width: 30px; }
+  .chat-grid .room-bar .short { width: 38px; height: 40px; }
+  .reading-tabs { gap: 14px; padding: 0 14px; }
+  .reading-tabs button { font-size: 13px; }
+  .room-bar .textbtn { min-height: 40px; }
   .pdf-viewport { padding: 8px; }
 }
 
@@ -184,6 +190,6 @@
 .outline-list button:hover { color: var(--teal); }
 .reading .intro .suggestions { display: none; }
 @media (max-width: 1100px) {
-  .reading .intro .suggestions { display: flex; }
+  .reading .intro .suggestions { display: grid; }
 }
-.reading .intro .suggestions.general { display: flex; }
+.reading .intro .suggestions.general { display: grid; }

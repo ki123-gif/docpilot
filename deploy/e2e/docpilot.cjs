@@ -43,7 +43,7 @@ const email = "reader-" + Date.now() + "@example.com",
     console.log(name, width.join("/"));
     if (process.env.E2E_SHOTS === "1")
       await p.screenshot({ path: name + ".png", animations: "disabled" });
-    if (process.env.DOCPILOT_READER_SHOTS && /^(reader|highlight|documents|blankchat|signin|quick|dashboard|ideas|compact)/.test(name))
+    if (process.env.DOCPILOT_READER_SHOTS && /^(reader|highlight|documents|blankchat|chat|signin|quick|dashboard|ideas|compact)/.test(name))
       await p.screenshot({ path: require("node:path").join(process.env.DOCPILOT_READER_SHOTS, name + ".png"), animations: "disabled" });
     assert(width[0] <= width[1] + 1, "overflow: " + name);
   };
@@ -57,6 +57,7 @@ const email = "reader-" + Date.now() + "@example.com",
     await p.locator("input[name=password]:visible").fill(pass);
   };
   try {
+    await require("./performance.cjs")(browser, site);
     await p.goto(site + "/");
     await p.getByRole("heading", { name: "欢迎回来" }).waitFor();
     await shot("signin");
@@ -208,8 +209,18 @@ const email = "reader-" + Date.now() + "@example.com",
     await link("去提问").click();
     await txt("想了解什么？").waitFor();
     await shot("blankchat");
+    await mobile("blankchat");
+    await p.setViewportSize({ width: 320, height: 640 });
+    await shot("blankchat-compact");
     const draftBox = p.getByRole("textbox", { name: "向知识库提问" });
+    const height = await draftBox.evaluate(el => el.offsetHeight);
     await draftBox.fill("原来的草稿");
+    assert.equal(await draftBox.evaluate(el => el.offsetHeight), height, "First line shifted the composer");
+    assert(await p.locator(".room .send").evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return box.width > 0 && box.right <= innerWidth && box.bottom <= innerHeight;
+    }), "Send button clipped at 320px");
+    await p.setViewportSize({ width: 1370, height: 850 });
     await draftBox.press("Alt+/");
     await p.locator(".prompt-list button").first().waitFor();
     await shot("ideas");
@@ -344,7 +355,11 @@ const email = "reader-" + Date.now() + "@example.com",
     const marked = await p.locator(".pdf-text mark").allTextContents();
     assert(marked.join("").includes("28"));
     await shot("highlight");
+    const textLayer = await p.locator(".pdf-text").elementHandle();
+    const desktopCanvas = await p.locator(".pdf-paper canvas").elementHandle();
     await p.setViewportSize({ width: 390, height: 844 });
+    await p.waitForFunction(node => !node.isConnected, desktopCanvas);
+    assert(await textLayer.evaluate(node => node.isConnected), "PDF text layer detached during resize");
     await p.locator(".pdf-text mark").first().waitFor();
     await shot("highlight-mobile");
     await p.locator(".pdf-text").selectText();
@@ -368,7 +383,7 @@ const email = "reader-" + Date.now() + "@example.com",
     await p.locator(".assistant .answer-text:visible").nth(1).waitFor();
     console.log("two turns persisted");
     // Static Markdown fixture in this browser only. Do not change stored history.
-    const historyPattern = /\/messages\?limit=100&offset=0$/;
+    const historyPattern = /\/messages\?latest=true&limit=40$/;
     const fakeHistory = async (route) => {
       const rows = [
         { id: "demo-q", role: "user", content: "示例", answered: null, citations: [] },

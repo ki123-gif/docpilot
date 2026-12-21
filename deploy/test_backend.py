@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     with TemporaryDirectory(prefix="docpilot-tests-") as temp:
         work = Path(temp)
-        for name in ("pytest.ini", ".env.example", "backend/alembic.ini"):
+        for name in ("pytest.ini", ".env.example", "backend/alembic.ini", "docs/openapi.json"):
             (work / name).parent.mkdir(exist_ok=True)
             shutil.copyfile(ROOT / name, work / name)
         for name in ("app", "alembic", "tests"):

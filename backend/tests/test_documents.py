@@ -153,6 +153,23 @@ def test_ocr_caps_and_empty_text(monkeypatch):
         extract_pages(b"", "png")
 
 
+def test_poll_only_requested_documents_in_current_library(client, library, other):
+    path, headers = library
+    first, second, third = [
+        upload(client, path, headers, name.encode(), name + ".txt", "text/plain").json()["id"]
+        for name in ("one", "two", "three")
+    ]
+    foreign = client.post(BASE, headers=headers, json={"name": "Other"}).json()["id"]
+    foreign_path = f"{BASE}/{foreign}/documents"
+    outside = upload(client, foreign_path, headers, b"four", "four.txt", "text/plain").json()["id"]
+    ids = [first, third, outside]
+    result = client.get(path, headers=headers, params={"ids": ids}).json()
+    assert [row["id"] for row in result] == [third, first]
+    assert client.get(path, headers=headers, params={"ids": ids, "offset": 1}).json() == result[1:]
+    assert client.get(path, headers=headers, params={"ids": [second] * 51}).status_code == 422
+    assert client.get(path, headers=other[1], params={"ids": ids}).status_code == 404
+
+
 def test_clean_and_split_without_losing_text():
     assert clean_text("  A\x00  \tB\r\n\n\nC\u200b  ") == "A B\n\nC"
     text = "".join(chr(0x4E00 + i) for i in range(1900))

@@ -186,13 +186,15 @@ def upload_document(
 
 
 def list_documents(
-    db: Session, owner_id: UUID, base_id: UUID, offset: int, limit: int
+    db: Session, owner_id: UUID, base_id: UUID, offset: int, limit: int,
+    ids: list[UUID] | None = None,
 ) -> Sequence[Document]:
     _require_base(db, owner_id, base_id)
+    query = select(Document).where(Document.knowledge_base_id == base_id)
+    if ids is not None:
+        query = query.where(Document.id.in_(ids))
     return db.scalars(
-        select(Document)
-        .where(Document.knowledge_base_id == base_id)
-        .order_by(Document.created_at.desc(), Document.id.desc())
+        query.order_by(Document.created_at.desc(), Document.id.desc())
         .offset(offset)
         .limit(limit)
     ).all()

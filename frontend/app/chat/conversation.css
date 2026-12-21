@@ -18,7 +18,7 @@
   background: white;
   font-size: 13px;
 }
-.thread-filter:focus-within { border-color: var(--teal); }
+.thread-filter:focus-within { border-color: var(--teal); box-shadow: 0 0 0 3px #08796d14; }
 .thread-filter input {
   flex: 1;
   color: var(--ink);
@@ -56,8 +56,9 @@
   padding: 2px 4px;
 }
 .message-tools { margin-top: 6px; }
-.message-tools button { width: 31px; }
-.message-tools svg { width: 15px; height: 15px; }
+.message-tools button { width: 34px; min-height: 34px; }
+.message-tools svg { width: 16px; height: 16px; }
+.thread-name:focus-visible, .thread .icon:focus-visible { outline-offset: -2px; border-radius: 8px; }
 .thread-options button:hover, .message-tools button:hover, .message-tools button[aria-pressed="true"] {
   color: var(--deep);
   background: var(--mint);
@@ -95,8 +96,8 @@
   background: var(--mint);
   padding: 9px 12px;
 }
-@media (pointer: coarse) {
-  .message-tools button { width: 39px; height: 39px; }
+@media (pointer: coarse), (max-width: 600px) {
+  .message-tools button { width: 40px; height: 40px; }
   .thread-options button { min-height: 40px; }
   .thread-filter input { font-size: 16px; }
 }

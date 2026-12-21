@@ -1,6 +1,7 @@
 "use client";
 import { TaskCenter, failureText, taskText } from "./task-center";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { useDocuments } from "../lib/document-data";
 import Link from "next/link";
 import { Queue, checkFile, type QueueItem, FileFilters, initialFilters, filterFiles } from "./upload-tools";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -55,7 +56,7 @@ function Files({ id, selected }: { id: string; selected: string | null }) {
   const router = useRouter();
   const path = kb(id) + "/documents";
   const link = "/documents?base=" + id;
-  const docs = useData<Doc[]>(path, true);
+  const docs = useDocuments(path, true);
   const [removing, remove] = useState<Doc>(),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(""),
@@ -67,7 +68,7 @@ function Files({ id, selected }: { id: string; selected: string | null }) {
   const [stopping, setStopping] = useState(false);
   const stop = useRef(false);
   const [filters, changeFilters] = useState(initialFilters);
-  const visible = filterFiles(docs.data ?? [], filters);
+  const visible = useMemo(() => filterFiles(docs.data ?? [], filters), [docs.data, filters]);
   const [uploaded, setUploaded] = useState("");
   const [filename, setFilename] = useState("");
   const latest = docs.data?.find((d) => d.id === uploaded);
@@ -75,18 +76,6 @@ function Files({ id, selected }: { id: string; selected: string | null }) {
   const current = docs.data?.find((d) => d.id === selected);
   const processing = docs.data?.some((d) => d.status === "processing");
   useEffect(() => () => request.current?.abort(), []);
-  const refreshTasks = useEffectEvent(() => {
-    if (!docs.loading) docs.reload();
-  });
-  useEffect(() => {
-    const refresh = () => refreshTasks();
-    const timer = processing ? setInterval(refresh, 1500) : undefined;
-    window.addEventListener("focus", refresh);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("focus", refresh);
-    };
-  }, [processing]);
   async function upload(files: File[]) {
     if (!files.length || busy) return;
     const batch = files.length > 1;
@@ -255,32 +244,7 @@ function Files({ id, selected }: { id: string; selected: string | null }) {
           </Empty>
         ) : (
           visible.map((d) => (
-            <div key={d.id} className="list-item">
-              <MiniIcon />
-              <Link className="truncate" href={link + "&doc=" + d.id}>
-                <strong>{d.filename}</strong>
-                <small>
-                  {sizeOf(d.size_bytes)} · {d.status !== "ready" ? taskText(d) : isPdf(d.filename)
-                    ? d.page_count + " 页 · " + d.chunk_count + " 个片段" : d.page_count + " 段文字"}
-                  {!!d.ocr_pages?.length && (isPdf(d.filename) ? " · OCR " + d.ocr_pages.length + " 页" : " · 本地 OCR")}
-                </small>
-              </Link>
-              <small className="wide">{dateOf(d.created_at)}</small>
-              <Status status={d.status} task={d.task} />
-              {d.status === "ready" && (
-                <Link className="textbtn wide" href={"/chat?base=" + id + "&doc=" + d.id}>
-                  阅读与总结
-                </Link>
-              )}
-              <button
-                className="icon delete"
-                aria-label={"删除 " + d.filename}
-                onClick={() => remove(d)}
-                disabled={!!busy}
-              >
-                <Trash2 />
-              </button>
-            </div>
+            <DocumentRow key={d.id} d={d} link={link} busy={!!busy} remove={remove} />
           ))
         )}
       </section>
@@ -310,6 +274,39 @@ function Files({ id, selected }: { id: string; selected: string | null }) {
     </>
   );
 }
+const DocumentRow = memo(function DocumentRow({ d, link, busy, remove }: {
+  d: Doc; link: string; busy: boolean; remove: (doc: Doc) => void;
+}) {
+  return (
+    <div className="list-item">
+      <MiniIcon name={d.filename} />
+      <Link className="truncate" href={link + "&doc=" + d.id}>
+        <strong>{d.filename}</strong>
+        <small>
+          {sizeOf(d.size_bytes)} · {d.status !== "ready" ? taskText(d) : isPdf(d.filename)
+            ? d.page_count + " 页 · " + d.chunk_count + " 个片段" : d.page_count + " 段文字"}
+          {!!d.ocr_pages?.length && (isPdf(d.filename) ? " · OCR " + d.ocr_pages.length + " 页" : " · 本地 OCR")}
+        </small>
+      </Link>
+      <small className="wide">{dateOf(d.created_at)}</small>
+      <Status status={d.status} task={d.task} />
+      {d.status === "ready" && (
+        <Link className="textbtn wide" href={"/chat?base=" + d.knowledge_base_id + "&doc=" + d.id}>
+          阅读与总结
+        </Link>
+      )}
+      <button
+        className="icon delete"
+        aria-label={"删除 " + d.filename}
+        onClick={() => remove(d)}
+        disabled={busy}
+      >
+        <Trash2 />
+      </button>
+    </div>
+  );
+});
+
 function Preview({ doc, path, close }: { doc: Doc; path: string; close: () => void }) {
   const [offset, change] = useState(0);
   const page = useData<Chunk[]>(

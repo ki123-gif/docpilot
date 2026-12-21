@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 export type User = {
   id: string;
@@ -54,6 +54,7 @@ export type Entry = {
 export type Message = {
   bookmark_id: string | null;
   conversation_id: string;
+  position: number;
   feedback: "helpful" | "unhelpful" | null;
   mode: ChatMode | null;
   scope: Scope | null;
@@ -77,8 +78,8 @@ export type Overview = {
 export const bases = "/knowledge-bases";
 export const kb = (id: string) => bases + "/" + id;
 export const nameOf = (user: User) => user.display_name || user.email.split("@")[0];
-export const dateOf = (s: string) =>
-  new Date(s).toLocaleDateString("zh-CN", { year: "numeric", month: "short", day: "numeric" });
+const dateFormat = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "short", day: "numeric" });
+export const dateOf = (s: string) => dateFormat.format(new Date(s));
 export const sizeOf = (n: number) =>
   n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.ceil(n / 1024)) + " KB";
 export const problem = (e: unknown) => (e instanceof Error ? e.message : "操作失败，请重试。");
@@ -185,12 +186,17 @@ export function useData<T>(path: string | null, all = false) {
     return () => controller.abort();
   }, [path, version, all]);
   const current = value?.path === path ? value : undefined;
-  return {
+  const reload = useCallback(() => setVersion((v) => v + 1), []);
+  const replace = useCallback((data: T) => {
+    setValue((prior) => prior && prior.path === path && prior.version === version
+      ? { ...prior, data } : prior);
+  }, [path, version]);
+  return useMemo(() => ({
     data: current?.data,
     error: current?.error,
     loading: !!path && current?.version !== version,
-    reload: () => setVersion((v) => v + 1),
-  };
+    reload, replace,
+  }), [current, path, version, reload, replace]);
 }
 
 export async function indexBase(id: string, signal: AbortSignal, report: (n: number) => void) {
