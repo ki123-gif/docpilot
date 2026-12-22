@@ -1,4 +1,6 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -29,6 +31,33 @@ app.include_router(documents_router, prefix="/api/v1")
 app.include_router(rag_router, prefix="/api/v1")
 app.include_router(conversations_router, prefix="/api/v1")
 
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, exc: RequestValidationError):
+    # Default errors may include raw credentials, document text or a model's entire input.
+    messages = {
+        "missing": "Field required",
+        "extra_forbidden": "Unexpected field",
+        "string_too_short": "Value too short",
+        "string_too_long": "Value too long",
+        "uuid_parsing": "Invalid identifier",
+        "json_invalid": "Invalid JSON",
+    }
+    details = []
+    for error in exc.errors():
+        kind = error["type"]
+        loc = error["loc"]
+        if kind == "extra_forbidden":
+            loc = loc[:-1]  # Unknown field names are user input too.
+        details.append({"loc": loc, "type": kind, "msg": messages.get(kind, "Invalid value")})
+    return JSONResponse({"detail": details}, status_code=422)
+
+
+@app.exception_handler(SQLAlchemyError)
+async def database_error(request: Request, exc: SQLAlchemyError):
+    # Keep a diagnostic category on the correlated access event, never the SQL or its values.
+    request.state.database_error = type(exc).__name__
+    return JSONResponse({"detail": "Database operation failed"}, status_code=503)
 
 
 @app.get("/")

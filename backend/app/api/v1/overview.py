@@ -10,6 +10,7 @@ from app.db.session import get_db
 from app.models import Conversation, Document, KnowledgeBase, Message, SavedItem, User
 from app.schemas.conversation import ConversationResponse
 from app.schemas.document import DocumentResponse
+from app.services.notebook_service import visible_items
 
 
 router = APIRouter(tags=["Workspace"])
@@ -47,7 +48,7 @@ def overview(user: User = Depends(get_current_user), db: Session = Depends(get_d
                     .where(conversations, Message.role == "user", Message.created_at >= start)
                     .group_by(day)).all())
     total, bookmarks = db.execute(select(func.count(SavedItem.id), func.count(SavedItem.message_id))
-                                  .where(SavedItem.knowledge_base_id.in_(owned))).one()
+                                  .where(visible_items(user.id))).one()
     return Overview(
         bookmarks=bookmarks, notes=total - bookmarks,
         daily_questions=[activity.get((start + timedelta(days=i)).date(), 0) for i in range(7)],

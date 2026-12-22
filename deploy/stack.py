@@ -114,6 +114,23 @@ def snapshot(run):
                           "-c", sql, stdout=sp.PIPE).stdout)
 
 
+def upload_digests(run):
+    # JSON lookup also works with databases predating the content_sha256 column.
+    sql = """
+        SELECT coalesce(json_object_agg(id::text, to_jsonb(d)->>'content_sha256'), '{}'::json)
+        FROM documents d WHERE to_jsonb(d)->>'content_sha256' IS NOT NULL
+    """
+    return json.loads(run("exec", "-T", "db", "psql", *DB, "-XAt", "-v", "ON_ERROR_STOP=1",
+                          "-c", sql, stdout=sp.PIPE).stdout)
+
+
+def verify_originals(files, digests):
+    # Archive paths are UUID.ext. Never include document names or fingerprints in errors.
+    by_id = {Path(name).stem: value for name, value in files.items()}
+    require(len(by_id) == len(files) and all(by_id.get(key) == value for key, value in digests.items()),
+            "Document content differs from the upload record")
+
+
 def digest(path):
     with path.open("rb") as data:
         return hashlib.file_digest(data, "sha256").hexdigest()
@@ -146,6 +163,7 @@ def backup(run, parent):
     try:
         docker("stop", "--timeout", "90", container, stdout=sp.DEVNULL)
         state = snapshot(run)
+        originals = upload_digests(run)
         with (dest / "database.dump").open("xb") as dump:
             run("exec", "-T", "db", "pg_dump", *DB, "-Fc", "--no-owner", "--no-acl", stdout=dump)
         with (dest / "documents.tar").open("xb") as archive:
@@ -159,9 +177,11 @@ def backup(run, parent):
             time.sleep(1)
         else:
             raise RuntimeError("API did not recover after backup")
+    files = pdf_hashes(dest / "documents.tar", state["pdfs"])
+    verify_originals(files, originals)
     manifest = {
         "state": state,
-        "pdf_sha256": pdf_hashes(dest / "documents.tar", state["pdfs"]),
+        "pdf_sha256": files,
         "sha256": {n: digest(dest / n) for n in ("database.dump", "documents.tar")},
     }
     with (dest / "manifest.json").open("x", encoding="utf-8") as out:
@@ -186,6 +206,7 @@ def restore_test(source):
         with (source / "documents.tar").open("rb") as data:
             actual = json.loads(pdf_tool(run, "restore", stdin=data, stdout=sp.PIPE).stdout)
         require(actual == manifest["pdf_sha256"], "Restored document checksum mismatch")
+        verify_originals(actual, upload_digests(run))
         run("run", "--rm", "--no-deps", "-T", "api", "python", "-c",
             "from app.db.session import get_engine\n"
             "with get_engine().connect() as conn:\n"

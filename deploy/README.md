@@ -86,7 +86,7 @@ docker @dc logs --tail 30 api
 - `stack.env.example` 仅保存非敏感默认值。通过终端变量覆盖 `HTTPS_PORT`、`MODEL_DIR`、`TOKEN_MINUTES` 和 `PYTHON_INDEX`。相对路径以 deploy 目录为基准。脚本显式指定 Compose 环境文件，容器不挂载根目录的开发环境文件。
 - 初始化任务给新部署单独生成数据库管理密码、应用密码和 JWT 签名密钥。口令文件保存在各自的 Docker 卷。API 使用权限受限的 `docpilot_app`。正常重启复用已有凭证。
 - 外部入口提供页面、同源 `/gateway`、`/health` 和 `/health/db`。直接的 `/api/*` 被拦截。FastAPI 的 `/docs` 在容器内检查。Caddy 将流式回答转发到浏览器。
-- 每个容器使用 Docker local 日志驱动，单文件 10 MB，最多 3 个文件。API 的 JSON 访问日志包含请求编号、UTC 时间、方法、路由模板、HTTP 状态、完成标记和耗时。不要在排查时分享完整日志、数据库备份或密钥。
+- 每个容器使用 Docker local 日志驱动，单文件 10 MB，最多 3 个文件。API 的 JSON 访问日志包含请求编号、UTC 时间、方法、路由模板、HTTP 状态、完成标记和耗时。数据库异常的访问事件另含异常类别，SQLAlchemy 隐藏绑定参数。排查时可提供请求编号，不要分享完整日志、数据库备份或密钥。参考 [OWASP 日志指南](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html)。
 
 ## 阅读器资源
 
@@ -101,6 +101,8 @@ docker @dc logs --tail 30 api
 ```
 
 备份仅针对独立部署。请在低峰期执行，此时 API 暂停写入并短暂不可用，脚本在复制结束后重启 API 并等待健康检查。不要同时执行迁移、手工写库或多个备份任务。每次备份新建目录，含 PostgreSQL 自定义格式转储、各格式文档原件归档和校验清单。为兼容历史备份，清单仍使用 `pdfs` 和 `pdf_sha256` 字段，涵盖 PDF、DOCX、TXT、MD、Markdown、PNG、JPG 和 JPEG。没有完整清单的目录不能用于演练。
+
+备份写入清单前、恢复演练读取原件后，脚本会把原件的 SHA-256 与数据库中上传时记录的指纹比对。缺少指纹的历史记录继续使用原有的文件清单、大小和归档校验。出现 `Document content differs from the upload record` 时，应保留原有可信备份，核对原件与数据库记录，避免用异常文件覆盖可用副本。新建及演练恢复的原件在 Linux 下仅向文件属主开放读写权限，已有文件的权限保持原样。
 
 备份包含用户密码哈希、聊天内容和文档原文，未加密。请限制访问并加密保存异地副本，仅恢复来自可信来源的备份。部署凭证、证书和模型权重另行管理。当前命令按需运行，未设置定时任务或异地上传。
 

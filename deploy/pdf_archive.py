@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import sys
 import tarfile
 from pathlib import Path
@@ -26,10 +27,12 @@ elif sys.argv[1] == "restore":
         for entry in archive:
             suffix = Path(entry.name).suffix
             name = str(UUID(Path(entry.name).stem)) + suffix
-            if suffix not in extensions or not entry.isfile() or entry.name != name:
+            if (suffix not in extensions or not entry.isfile() or entry.name != name
+                    or not 0 < entry.size <= 10 * 1024 * 1024):
                 raise ValueError("Invalid document entry")
             path = directory / name
-            with path.open("xb") as output, archive.extractfile(entry) as data:
+            with open(path, "xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as output, \
+                    archive.extractfile(entry) as data:
                 while block := data.read(1024 * 1024):
                     output.write(block)
             with path.open("rb") as data:

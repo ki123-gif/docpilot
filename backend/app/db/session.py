@@ -21,6 +21,7 @@ def get_engine() -> Engine:
     return create_engine(
         url,
         echo=settings.sqlalchemy_echo,
+        hide_parameters=True,
         pool_pre_ping=True,
         connect_args={"connect_timeout": 3},
     )

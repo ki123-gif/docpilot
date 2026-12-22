@@ -29,6 +29,39 @@ def test_saved_answers_are_private_and_idempotent(client, owner, other):
     assert client.get(BOOK, headers=h).json() == []
 
 
+def test_inconsistent_source_library_is_hidden(client, owner, other, connection):
+    from uuid import UUID
+    from sqlalchemy import update
+    from app.models import SavedItem
+
+    h = owner[1]
+    base = library(client, h)
+    docs = BASE + "/" + base + "/documents"
+    doc = client.post(docs, headers=h, files={"file": ("note.txt", b"example", "text/plain")}).json()
+    source = {"document_id": doc["id"], "page": 1, "quote": "example"}
+    note = {"knowledge_base_id": base, "body": "private note", "source": source}
+    note_id = client.post(BOOK, headers=h, json=note).json()["id"]
+    path = BASE + "/" + base + "/conversations"
+    thread = path + "/" + client.post(path, headers=h, json={}).json()["id"]
+    pair = client.post(thread + "/messages", headers=h, json={"question": "你好"}).json()
+    payload = {"message_id": pair["answer"]["id"]}
+    saved = client.post(BOOK, headers=h, json=payload).json()["id"]
+    # Simulate inconsistent foreign keys in imported data, restricted to the test tables.
+    foreign = library(client, other[1])
+    connection.execute(update(SavedItem).values(knowledge_base_id=UUID(foreign)))
+    connection.commit()
+    for headers in (h, other[1]):
+        assert client.get(BOOK, headers=headers).json() == []
+        view = client.get("/api/v1/overview", headers=headers).json()
+        assert view["bookmarks"] == view["notes"] == 0
+    assert client.delete(BOOK + "/" + saved, headers=other[1]).status_code == 404
+    assert client.patch(BOOK + "/" + note_id, headers=other[1],
+                        json={"body": "change", "version": 1}).status_code == 404
+    assert client.get(thread + "/messages", headers=h).json()[1]["bookmark_id"] is None
+    conflict = client.post(BOOK, headers=h, json=payload)
+    assert conflict.status_code == 409 and saved not in conflict.text
+
+
 def test_note_permissions_sources_and_revision(client, owner, other):
     h = owner[1]
     base = library(client, h)

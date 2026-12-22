@@ -33,7 +33,11 @@ class RequestLogging:
             nonlocal status, completed
             if message["type"] == "http.response.start":
                 status = message["status"]
-                MutableHeaders(scope=message)["x-request-id"] = request_id
+                headers = MutableHeaders(scope=message)
+                headers["x-request-id"] = request_id
+                if scope["path"].startswith("/api/v1/"):
+                    headers["cache-control"] = "private, no-store"
+                    headers["x-content-type-options"] = "nosniff"
             await send(message)
             if message["type"] == "http.response.body" and not message.get("more_body"):
                 completed = True
@@ -53,4 +57,6 @@ class RequestLogging:
                 "completed": completed,
                 "duration_ms": round((time.monotonic() - started) * 1000, 2),
             }
+            if error := scope.get("state", {}).get("database_error"):
+                event["database_error"] = error
             logger.info(json.dumps(event, separators=(",", ":")))

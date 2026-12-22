@@ -200,6 +200,19 @@ def test_bounded_model_retries_and_manual_recovery(client, owner, connection, mo
     assert client.get(url, headers=h).json()["task"] == "completed"
 
 
+def test_changed_original_stops_before_parsing(client, owner, connection, tmp_path, monkeypatch):
+    path = library(client, owner[1])
+    doc = upload(client, path, owner[1], data=b"original")
+    (tmp_path / f"{doc['id']}.txt").write_bytes(b"modified")
+    calls = []
+    monkeypatch.setattr(jobs, "prepare_chunks", lambda *args: calls.append(args))
+    assert step(connection) and not step(connection)
+    info = client.get(path + "/" + doc["id"], headers=owner[1]).json()
+    assert info["task"] == "failed" and info["retry_count"] == 0
+    assert info["error_message"] == "Stored file does not match the uploaded document."
+    assert calls == [] and info["chunk_count"] == 0
+
+
 def test_bad_file_does_not_block_next_upload(client, owner, connection, monkeypatch):
     h = owner[1]
     path = library(client, h)

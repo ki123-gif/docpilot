@@ -10,11 +10,8 @@ from sqlalchemy.orm import Session
 
 from app.models import Document, DocumentChunk, KnowledgeBase
 from app.schemas.document import DocumentResponse
-from app.services.document_storage import document_path, remove_documents, store_document
+from app.services.document_storage import MAX_FILE_BYTES, read_original, remove_documents, store_document
 from app.services.pdf_processing import PdfError, extract_pages, page_chunks
-
-
-MAX_FILE_BYTES = 10 * 1024 * 1024
 
 
 def _require_base(db: Session, owner_id: UUID, base_id: UUID, *, lock: bool = False):
@@ -72,7 +69,12 @@ def _read_document(upload: UploadFile) -> tuple[str, str, bytes]:
     mime = (upload.content_type or "").split(";", 1)[0].strip().lower()
     if kind not in _MIME or mime not in _MIME[kind] | {"application/octet-stream", ""}:
         raise HTTPException(415, "Expected PDF, DOCX, TXT, Markdown, PNG or JPEG")
-    data = upload.file.read(MAX_FILE_BYTES + 1)
+    if upload.size is not None and upload.size > MAX_FILE_BYTES:
+        raise HTTPException(413, "Document exceeds the 10 MiB limit")
+    try:
+        data = upload.file.read(MAX_FILE_BYTES + 1)
+    except OSError:
+        raise HTTPException(503, "Could not read uploaded document") from None
     if len(data) > MAX_FILE_BYTES:
         raise HTTPException(413, "Document exceeds the 10 MiB limit")
     if not data:
@@ -88,7 +90,8 @@ def _read_document(upload: UploadFile) -> tuple[str, str, bytes]:
     elif kind == "docx":
         if not data.startswith(b"PK\x03\x04"):
             raise HTTPException(415, "Expected a DOCX package")
-    elif data.startswith((b"%PDF-", b"PK\x03\x04", b"\xd0\xcf\x11\xe0")) or (
+    elif data.startswith((b"%PDF-", b"PK\x03\x04", b"\xd0\xcf\x11\xe0",
+                          IMAGE_TYPES["png"][1], IMAGE_TYPES["jpg"][1])) or (
         b"\x00" in data and not data.startswith((b"\xff\xfe", b"\xfe\xff"))
     ):
         raise HTTPException(415, "Expected a text file")
@@ -117,9 +120,9 @@ def duplicate(db: Session, base_id: UUID, digest: str, data: bytes):
                        Document.content_sha256.is_(None), Document.size_bytes == len(data)))
     for doc in legacy:
         try:
-            with document_path(doc.id, doc.filename.rsplit(".", 1)[-1].lower()).open("rb") as f:
-                if f.read(len(data) + 1) == data:
-                    return doc
+            kind = doc.filename.rsplit(".", 1)[-1].lower()
+            if read_original(doc.id, kind, size=doc.size_bytes, digest=None) == data:
+                return doc
         except FileNotFoundError:
             continue
         except OSError:

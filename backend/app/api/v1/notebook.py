@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, aliased
 from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.models import Conversation, Document, DocumentChunk, KnowledgeBase, Message, SavedItem, User
+from app.services.notebook_service import visible_items
 
 router = APIRouter(prefix="/notebook", tags=["Notebook"])
 
@@ -57,10 +58,6 @@ class Entry(BaseModel):
     updated_at: datetime
 
 
-def owned(user):
-    return SavedItem.knowledge_base_id.in_(select(KnowledgeBase.id).where(KnowledgeBase.owner_id == user.id))
-
-
 @router.get("")
 def entries(user: User = Depends(get_current_user), db: Session = Depends(get_db),
             offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100),
@@ -70,7 +67,7 @@ def entries(user: User = Depends(get_current_user), db: Session = Depends(get_db
              .outerjoin(Message, Message.id == SavedItem.message_id)
              .outerjoin(question, (question.conversation_id == Message.conversation_id)
                         & (question.position == Message.position - 1))
-             .where(owned(user)).order_by(SavedItem.updated_at.desc(), SavedItem.id))
+             .where(visible_items(user.id)).order_by(SavedItem.updated_at.desc(), SavedItem.id))
     if item:
         query = query.where(SavedItem.id == item)
     return [Entry(id=row.id, knowledge_base_id=row.knowledge_base_id, message_id=row.message_id,
@@ -121,9 +118,12 @@ def save(data: NewNote | Bookmark, user: User = Depends(get_current_user),
                                    KnowledgeBase.owner_id == user.id).with_for_update(of=Message))
         if not base_id:
             raise HTTPException(404, "Answer not found")
-        previous = db.scalar(select(SavedItem.id).where(SavedItem.message_id == data.message_id))
+        previous = db.execute(select(SavedItem.id, SavedItem.knowledge_base_id, SavedItem.document_id)
+                              .where(SavedItem.message_id == data.message_id)).one_or_none()
         if previous:
-            return {"id": previous}
+            if previous.knowledge_base_id != base_id or previous.document_id is not None:
+                raise HTTPException(409, "Bookmark source mismatch")
+            return {"id": previous.id}
         row = SavedItem(knowledge_base_id=base_id, message_id=data.message_id)
     else:
         base_id = db.scalar(select(KnowledgeBase.id).where(KnowledgeBase.id == data.knowledge_base_id,
@@ -143,7 +143,7 @@ def save(data: NewNote | Bookmark, user: User = Depends(get_current_user),
 @router.patch("/{item_id}", status_code=204)
 def edit(item_id: UUID, data: EditNote, user: User = Depends(get_current_user),
          db: Session = Depends(get_db)):
-    row = db.scalar(select(SavedItem).where(owned(user), SavedItem.id == item_id,
+    row = db.scalar(select(SavedItem).where(visible_items(user.id), SavedItem.id == item_id,
                     SavedItem.message_id.is_(None)).with_for_update())
     if not row:
         raise HTTPException(404, "Note not found")
@@ -156,7 +156,7 @@ def edit(item_id: UUID, data: EditNote, user: User = Depends(get_current_user),
 
 @router.delete("/{item_id}", status_code=204)
 def remove(item_id: UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    row = db.scalar(select(SavedItem).where(owned(user), SavedItem.id == item_id).with_for_update())
+    row = db.scalar(select(SavedItem).where(visible_items(user.id), SavedItem.id == item_id).with_for_update())
     if not row:
         raise HTTPException(404, "Item not found")
     db.delete(row)

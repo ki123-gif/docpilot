@@ -139,7 +139,9 @@ def list_messages(
     get_conversation(db, owner_id, base_id, conversation_id)
     rows = db.scalars(
         select(Message)
-        .outerjoin(SavedItem, SavedItem.message_id == Message.id)
+        .outerjoin(SavedItem, (SavedItem.message_id == Message.id)
+                   & (SavedItem.knowledge_base_id == base_id) & SavedItem.document_id.is_(None)
+                   & (Message.role == "assistant"))
         .options(with_expression(Message.bookmark_id, SavedItem.id))
         .where(Message.conversation_id == conversation_id)
         .order_by(Message.position.desc() if latest else Message.position)

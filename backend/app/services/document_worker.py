@@ -2,7 +2,6 @@
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import timedelta
-from hashlib import sha256
 import logging
 from threading import Event, Thread
 from time import monotonic
@@ -17,8 +16,8 @@ from app.models import Document, DocumentChunk
 from app.schemas.document import DocumentResponse
 from app.services import model_client
 from app.services.chunk_indexing import MAX_BATCH_SIZE, bounded_batch, save_vectors
-from app.services.document_service import MAX_FILE_BYTES, get_document, prepare_chunks
-from app.services.document_storage import document_path
+from app.services.document_service import get_document, prepare_chunks
+from app.services.document_storage import OriginalMismatch, read_original
 from app.services.pdf_processing import PdfError
 
 log = logging.getLogger(__name__)
@@ -42,6 +41,7 @@ class Work:
     token: UUID
     kind: str
     digest: str | None
+    size: int
     indexing: bool
     position: int
     space: str | None
@@ -126,7 +126,7 @@ def claim(db: Session) -> Work | None:
     doc.task_due = func.now() + LEASE
     doc.error_message = None
     work = Work(doc.id, token, doc.filename.rsplit(".", 1)[-1].lower(), doc.content_sha256,
-                bool(doc.chunk_count), doc.indexed_chunks, doc.task_space)
+                doc.size_bytes, bool(doc.chunk_count), doc.indexed_chunks, doc.task_space)
     db.commit()
     return work
 
@@ -149,10 +149,10 @@ def release(db, doc):
 
 
 def parse(db: Session, work: Work):
-    with document_path(work.id, work.kind).open("rb") as stream:
-        data = stream.read(MAX_FILE_BYTES + 1)
-    if len(data) > MAX_FILE_BYTES or (work.digest and sha256(data).hexdigest() != work.digest):
-        raise PdfError("Stored file does not match the uploaded document.")
+    try:
+        data = read_original(work.id, work.kind, size=work.size, digest=work.digest)
+    except OriginalMismatch:
+        raise PdfError("Stored file does not match the uploaded document.") from None
     pages, chunks, ocr_pages = prepare_chunks(work.id, data, work.kind)
     doc = current(db, work)
     if doc:

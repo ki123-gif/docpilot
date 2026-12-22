@@ -1,3 +1,4 @@
+import os
 from io import BytesIO
 from uuid import UUID
 
@@ -6,8 +7,7 @@ from pypdf import PdfWriter
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.pdfgen.canvas import Canvas
-from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import func, select, update
 
 from app.core.config import get_settings
 from app.models import Document, DocumentChunk
@@ -56,6 +56,8 @@ def test_pdf_upload_clean_text_page_numbers_pagination_and_delete(client, librar
     assert "storage_path" not in doc
     saved = tmp_path / f"{doc['id']}.pdf"
     assert saved.read_bytes() == data
+    if os.name == "posix":
+        assert saved.stat().st_mode & 0o077 == 0
     url = f"{path}/{doc['id']}"
     assert client.get(url, headers=headers).json() == doc
     assert client.get(path, headers=headers).json() == [doc]
@@ -105,8 +107,37 @@ def test_image_ocr_original_and_access(client, library, other, monkeypatch, tmp_
     assert client.get(url + "/pdf", headers=headers).status_code == 404
     assert client.get(url + "/image", headers=other[1]).status_code == 404
     assert client.get(url + "/image").status_code == 401
+    (tmp_path / f"{doc['id']}.{kind}").write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+    assert client.get(url + "/image", headers=headers).status_code == 503
     assert client.delete(url, headers=headers).status_code == 204
     assert not list(tmp_path.iterdir())
+
+
+def test_original_integrity_and_legacy_fallback(client, library, other, connection, tmp_path):
+    path, headers = library
+    data = make_pdf("Verify the original")
+    doc = upload(client, path, headers, data).json()
+    original = tmp_path / f"{doc['id']}.pdf"
+    url = f"{path}/{doc['id']}/pdf"
+    assert client.get(url, headers=headers).content == data
+    changed = bytearray(data)
+    changed[len(data) // 2] ^= 1
+    original.write_bytes(changed)
+    assert client.get(url, headers=other[1]).status_code == 404
+    mismatch = client.get(url, headers=headers)
+    assert mismatch.status_code == 503
+    assert mismatch.json() == {"detail": "Document storage is unavailable"}
+    assert str(tmp_path) not in mismatch.text
+    original.write_bytes(data)
+    connection.execute(update(Document).values(content_sha256=None))
+    connection.commit()
+    assert client.get(url, headers=headers).content == data
+    original.write_bytes(b"?" + data[1:])
+    assert client.get(url, headers=headers).status_code == 503
+    original.write_bytes(data[:-1])
+    assert client.get(url, headers=headers).status_code == 503
+    original.unlink()
+    assert client.get(url, headers=headers).status_code == 404
 
 
 def test_ocr_keeps_physical_pages_and_skips_native_text(client, library, monkeypatch):
@@ -184,6 +215,8 @@ def test_invalid_files_are_rejected_before_storage(client, library, tmp_path):
     valid = make_pdf("Valid")
     for data, name, mime, expected in (
         (valid, "bad.txt", "application/pdf", 415),
+        (b"\xff\xd8\xffimage", "photo.md", "text/markdown", 415),
+        (b"\x89PNG\r\n\x1a\nimage", "photo.txt", "text/plain", 415),
         (valid, "bad.png", "image/png", 415),
         (b"\xff\xd8\xff", "wrong.png", "image/png", 415),
         (b"\xff\xd8\xff", "wrong.jpg", "image/png", 415),
@@ -286,8 +319,10 @@ def test_rollback_restores_file_when_database_rejects_delete(client, library, tm
     connection.exec_driver_sql("CREATE TEMP TABLE guard (id uuid REFERENCES pg_temp.documents(id))")
     connection.exec_driver_sql("INSERT INTO guard VALUES (%s)", (UUID(doc["id"]),))
     connection.commit()
-    with pytest.raises(IntegrityError):
-        client.delete(url, headers=headers)
+    failed = client.delete(url, headers=headers)
+    assert failed.status_code == 503
+    assert failed.json() == {"detail": "Database operation failed"}
+    assert "x-request-id" in failed.headers and "no-store" in failed.headers["cache-control"]
     assert client.get(url, headers=headers).json() == doc
     assert (tmp_path / f"{doc['id']}.pdf").read_bytes() == data
     assert not list(tmp_path.glob("*.deleting"))
@@ -305,6 +340,35 @@ def test_storage_failure_does_not_create_a_record(client, library, tmp_path, mon
     assert response.status_code == 503
     assert blocked.read_bytes() == b"keep"
     assert client.get(path, headers=headers).json() == []
+
+
+def test_batch_rollback_keeps_restoring_after_one_storage_failure(tmp_path, monkeypatch, caplog):
+    from pathlib import Path
+    from uuid import uuid4
+    from fastapi import HTTPException
+    from app.services.document_storage import remove_documents
+
+    monkeypatch.setattr(get_settings(), "document_storage_dir", tmp_path)
+    ids = [uuid4() for _ in range(3)]
+    paths = [tmp_path / f"{doc_id}.txt" for doc_id in ids]
+    for path in paths:
+        path.write_bytes(b"test")
+    rename = Path.rename
+
+    def restore(path, target):
+        if path.suffix == ".deleting" and target == paths[1]:
+            raise OSError("private-test-path")
+        return rename(path, target)
+
+    monkeypatch.setattr(Path, "rename", restore)
+    with pytest.raises(HTTPException) as error:
+        with remove_documents((doc_id, "test.txt") for doc_id in ids):
+            raise RuntimeError("simulated rollback")
+    assert error.value.status_code == 503
+    assert paths[0].read_bytes() == paths[2].read_bytes() == b"test"
+    pending, = tmp_path.glob("*.deleting")
+    assert pending.read_bytes() == b"test" and not paths[1].exists()
+    assert "private-test-path" not in caplog.text and str(ids[1]) not in caplog.text
 
 
 def test_chunk_write_failure_rolls_back_partial_results(client, library, connection):

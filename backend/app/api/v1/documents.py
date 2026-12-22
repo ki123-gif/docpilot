@@ -9,7 +9,7 @@ from app.db.session import get_db
 from app.models.user import User
 from app.schemas.document import ChunkResponse, Digest, DocumentResponse, Synthesis
 from app.services import document_worker, model_client, reading_service
-from app.services.document_storage import document_path
+from app.services.document_storage import read_original
 from app.services import document_service as service
 
 
@@ -106,13 +106,12 @@ def _original(db, owner, base, document_id, allowed):
     if doc.status != "ready":
         raise HTTPException(409, "Document is not ready")
     try:
-        with document_path(document_id, kind).open("rb") as file:
-            data = file.read(service.MAX_FILE_BYTES + 1)
+        data = read_original(document_id, kind, size=doc.size_bytes, digest=doc.content_sha256)
     except FileNotFoundError:
         raise HTTPException(404, "Document not found") from None
     except OSError:
         raise HTTPException(503, "Document storage is unavailable") from None
-    if len(data) != doc.size_bytes or not data.startswith(signature):
+    if not data.startswith(signature):
         raise HTTPException(503, "Document storage is unavailable")
     return Response(data, media_type=mime, headers={
         "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
