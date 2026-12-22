@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import re
 
 
-# Keep this in sync with translate() in the PostgreSQL search. Never modify source text.
+# The PostgreSQL search and Python verifier must ignore the same whitespace.
 SPACING = " \n\r\t\u3000\u00a0"
 _REMOVE_SPACING = str.maketrans("", "", SPACING)
 _QUOTED = re.compile(r'[“「『《"]([^”」』》"\n]{1,160})[”」』》"]')
@@ -37,14 +37,17 @@ def wording_lookup(question: str) -> tuple[str, str] | None:
 
 
 def code_pattern(question: str) -> str | None:
-    """Allow explicit short identifiers, never generic 3-letter words or substrings."""
+    """The same bounded pattern is used in PostgreSQL and in the final excerpt."""
     lookup = wording_lookup(question)
     if not lookup:
         return None
     code = lookup[1].lower()
-    if re.fullmatch("[a-z0-9]{3}", code) and not code.isdigit() and not code.isalpha():
-        return rf"(^|[^a-z0-9_]){code}([^a-z0-9_]|$)"
-    return None
+    if not (3 <= len(code) <= 32 and re.fullmatch(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", code)):
+        return None
+    if not re.search("[a-z]", code) or not re.search("[0-9]", code):
+        return None
+    # Reject both a longer number and a suffix such as "-PRO".
+    return rf"(^|[^a-z0-9_-]){code}([^a-z0-9_-]|$)"
 
 
 def normalize(text: str) -> str:

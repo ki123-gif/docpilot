@@ -243,6 +243,21 @@ def test_literal_beats_vector_limit_without_changing_evidence(client, library, c
     assert not client.post(path + "/ask", headers=headers, json=payload).json()["answered"]
 
 
+@pytest.mark.parametrize(("term", "passage"), [
+    ("智能设备管理", "请参阅智能　设\n备管\u00a0理手册。"),
+    ("Sensor 管理", "请参阅SEN\tSOR\r\n 管理手册。"),
+])
+def test_exact_hits_survive_score_prefilter_and_keep_spacing(client, library, connection, monkeypatch, term, passage):
+    path, headers = library
+    other = "设备检修手册。"
+    seed_document(connection, path, [other, passage])
+    _with_scores(monkeypatch, {passage: 0.0, other: 0.99})
+    query = {"question": f"文中如何描述“{term}”？", "top_k": 1}
+    hits = client.post(path + "/search", headers=headers, json=query).json()
+    assert len(hits) == 1 and hits[0]["text"] == passage
+    assert hits[0]["similarity"] == pytest.approx(0.0)
+
+
 def test_keyword_coverage_only_relaxes_near_threshold_hits(client, library, connection, monkeypatch):
     path, headers = library
     scores = {
@@ -333,6 +348,20 @@ def test_pdf_quote_can_recover_only_wrapped_whole_sentences():
     assert not check(plain.replace("北", "南")).answered
     assert not check(plain[2:]).answered
     assert not check(plain[:-1]).answered
+
+
+def test_local_joint_example_keeps_material_labels_out_of_verbatim_quotes(monkeypatch):
+    import json
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(model_client, "get_settings", lambda: SimpleNamespace(llm_provider="local", llm_model="local"))
+    passages = ["材料甲原文\n首次登记免费。", "材料乙原文\n首次登记收费。"]
+    messages = model_client._answer_payload("两份规定是否相同？", passages, joint=True)["messages"]
+    example = messages[1]["content"]
+    quotes = json.loads(messages[2]["content"])["quotes"]
+    assert "材料甲原文" in example and "材料乙原文" in example
+    assert len(quotes) == 2 and all(q in example and "原文" not in q for q in quotes)
+    assert all(p in messages[-1]["content"] for p in passages)
 
 
 def test_only_multi_part_queries_use_multiple_example_quotes(monkeypatch):

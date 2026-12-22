@@ -140,8 +140,13 @@ def answer(db: Session, owner: UUID, base: UUID, scope: DocumentScope, query: st
     if not sources:
         return rag_service.insufficient_answer()
     prompt = "综合各份材料作答，分别逐字引用相关依据，不推断缺失的信息。\n" + query
-    passages = [f"材料{'甲乙丙丁'[scope.ids.index(s.document_id)]}原文\n{s.text}" for s in sources]
-    model = model_client.generate_answer(prompt, passages)
+    # "Respectively" follows the user's selection, not the retrieval scores.
+    passages = [
+        f"材料{label}原文\n{source.text}"
+        for label, key in zip("甲乙丙丁", scope.ids, strict=False)
+        for source in sources if source.document_id == key
+    ]
+    model = model_client.generate_answer(prompt, passages, joint=True)
     result = rag_service.grounded_answer(model, sources, query)
     cited = {s.document_id for s in result.citations}
     if result.answered and cited == set(names):

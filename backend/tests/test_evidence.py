@@ -80,6 +80,19 @@ def test_wrapped_quote_keeps_original_offsets_and_paragraph_boundaries():
     assert not rag_service.grounded_answer(model, [source(original, "rules.txt")]).answered
 
 
+@pytest.mark.parametrize("original", [
+    "保修期限为\n18个月。", "保修期限为18\r\n  个月。", "保修期限为\n18\n个月。",
+])
+def test_pdf_wrap_at_amount_or_unit_keeps_the_exact_source(original):
+    plain = "保修期限为18个月。"
+    generated = ModelAnswer(answer=plain, quotes=[plain])
+    result = rag_service.grounded_answer(generated, [source("售后规定。" + original)])
+    assert result.answered and result.citations[0].text == original
+    assert not rag_service.grounded_answer(generated, [source(original, "rules.docx")]).answered
+    for invalid in ("保修期限为1\n8个月。", "保修期限为18\n \n个月。", "保修期限为19\n个月。"):
+        assert not rag_service.grounded_answer(generated, [source(invalid)]).answered
+
+
 def test_literal_description_does_not_require_an_invented_antecedent():
     statement = "他是红色金融的先驱者。"
     docs = [source(statement)]
@@ -98,6 +111,8 @@ def test_code_lookup_checks_token_boundaries():
 
 @pytest.mark.parametrize(("question", "uses_history"), [
     ("最多能借几本？", True), ("最多能借多少本图书？", True), ("可以续借吗？", True), ("需要多久？", True),
+    ("可以再续借几天？", True), ("能延期多久？", True), ("需要等多久？", True),
+    ("有没有例外？", True), ("设备维修需要等多久？", False),
     ("再详细说明一下。", True), ("正式员工呢？", True), ("那押金呢？", True),
     ("这台设备的保修期是多少年？", False), ("工作坊的报名费是多少呢？", False),
     ("他人可以代领证件吗？", False), ("介绍一下图书馆的开放时间。", False),
@@ -109,6 +124,14 @@ def test_context_for_elliptical_questions_only(monkeypatch, question, uses_histo
     query = conversation_context.contextualize(None, None, question, 2)
     assert (previous in query) is uses_history
     assert "不要当作证据" not in query and query.endswith(question)
+
+
+def test_joint_prompt_labels_cannot_be_used_as_evidence():
+    evidence = "根据要求支持上门维修。"
+    result = rag_service.grounded_answer(
+        ModelAnswer(answer=evidence, quotes=["材料甲原文：" + evidence]), [source(evidence)]
+    )
+    assert not result.answered and not result.citations
 
 
 def test_prices_must_not_be_swapped_in_a_joint_answer():

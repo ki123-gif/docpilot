@@ -18,6 +18,7 @@ from app.services.measurements import checked_answer, supports_measure as suppor
 # Bound synchronous work per request. A successful batch survives retries.
 INDEX_SECONDS = 30
 BATCH_SIZE = 2
+MAX_KEYWORD_BONUS = 0.08
 
 
 def _documents(owner_id: UUID, base_id: UUID):
@@ -88,25 +89,36 @@ def _ranked_chunks(scope, query_vector, question: str, balanced: bool):
     if code:
         # A near-identical equipment code is not evidence for a literal lookup.
         scope = (*scope, func.lower(DocumentChunk.content).regexp_match(code))
+    # Case folding cannot affect an all-Han match. Strip the same characters as
+    # lexical.normalize, using PostgreSQL's fast substring search for each one.
+    body = DocumentChunk.content
+    if not all(re.fullmatch(r"[\u3400-\u9fff]+", t) for t in (*query.phrases, *query.terms)):
+        body = func.lower(body)
+    for char in SPACING:
+        body = func.replace(body, char, "")
     candidates = select(
         DocumentChunk.id, DocumentChunk.document_id,
         (1.0 - distance).label("similarity"),
-        func.translate(func.lower(DocumentChunk.content), SPACING, "").label("body"),
+        body.label("body"),
     ).where(*scope).cte("candidates").prefix_with("MATERIALIZED")
     c = candidates.c
     exact = true() if code else or_(false(), *(func.strpos(c.body, p) > 0 for p in query.phrases))
     hits = sum((cast(func.strpos(c.body, t) > 0, Integer) for t in query.terms), literal(0))
+    # Never discard exact hits. For all other chunks even full coverage
+    # cannot bridge a gap larger than the maximum possible bonus.
+    threshold = get_settings().rag_min_similarity
+    possible = (c.similarity + MAX_KEYWORD_BONUS >= threshold) | exact
     scored = select(
         c.id, c.document_id, c.similarity, exact.label("exact"), hits.label("hits"),
-    ).cte("scored").prefix_with("MATERIALIZED")
+    ).where(possible).cte("scored").prefix_with("MATERIALIZED")
     s = scored.c
     # At least three distinct matches and 2/3 coverage are needed for any
     # relaxation. The API continues to expose the original cosine similarity.
     count = max(len(query.terms), 1)
     coverage = s.hits * (1.0 / count)
     strong = (s.hits >= 3) & (s.hits * 3 >= count * 2)
-    bonus = case((strong, 0.08 * coverage), else_=0.0)
-    eligible = s.exact | (s.similarity + bonus >= get_settings().rag_min_similarity)
+    bonus = case((strong, MAX_KEYWORD_BONUS * coverage), else_=0.0)
+    eligible = s.exact | (s.similarity + bonus >= threshold)
     order = (s.exact.desc(), (s.similarity + 0.12 * coverage).desc(), s.id)
     if balanced:
         rank = func.row_number().over(partition_by=s.document_id, order_by=order)
@@ -158,7 +170,12 @@ def insufficient_answer() -> Answer:
     return Answer(answer="当前知识库中没有找到足够的原文依据。", answered=False, citations=[])
 
 
-_PDF_WRAP = re.compile(r"(?<=[\u3400-\u9fff])[ \t　]*\r?\n[ \t　]*(?=[\u3400-\u9fff])")
+# A typesetter may break immediately before a number or its Chinese unit.
+# Never stitch separate digits together into a new number.
+_PDF_WRAP = re.compile(
+    r"(?<=[\u3400-\u9fff])[ \t　]*\r?\n[ \t　]*(?=[\u3400-\u9fff0-9])|"
+    r"(?<=[0-9])[ \t　]*\r?\n[ \t　]*(?=[\u3400-\u9fff])"
+)
 
 
 def _citation(quote: str, sources: list[Source]) -> Source | None:

@@ -118,7 +118,41 @@ def embed(texts: list[str]) -> list[list[float]]:
         raise HTTPException(502, "Invalid embedding values, order or dimensions") from None
 
 
-def _answer_payload(question: str, passages: list[str]) -> dict:
+def _local_example(question: str, *, multi: bool, joint: bool) -> tuple[str, str, str]:
+    """Return a question, a grounded response and a short reminder for the small local model."""
+    if joint:
+        # Labels distinguish documents but are never part of the original text.
+        return (
+            "资料：材料甲原文\n图书馆每日 08:00 开放。入馆须登记。\n\n"
+            "材料乙原文\n图书馆每日 09:00 开放。\n问题：两份材料里图书馆分别几点开门？",
+            '{"quotes":["图书馆每日 08:00 开放。","图书馆每日 09:00 开放。"],"answer":"材料甲规定图书馆每日 08:00 开放，材料乙规定图书馆每日 09:00 开放。"}',
+            "",
+        )
+
+    # Include a plausible distractor so the example shows which sentences to omit.
+    reminder = "\n只摘录直接支持答案的原句，每个要点一句。回答沿用原文的措辞，保留具体条件和时间。"
+    if multi:
+        return (
+            "资料：阅览室每日 10:00 开放。\n\n图书馆每日 08:00 开放。入馆须出示读者证。"
+            "\n\n图书馆位于西楼。\n问题：图书馆在哪，几点开门？",
+            '{"quotes":["图书馆位于西楼。","图书馆每日 08:00 开放。"],"answer":"图书馆在西楼，每天 08:00 开门。"}',
+            reminder,
+        )
+    if re.search(r"多久|多长时间|(?:几|多少)(?:个)?(?:工作日|天|日|周|月|年|小时|分钟|秒)", question):
+        return (
+            "资料：普通件需 3 天送达。\n\n加急件需 1 天送达。\n问题：不加急要多久？",
+            '{"quotes":["普通件需 3 天送达。"],"answer":"普通件的配送时间为 3 天。"}',
+            "\n区分适用对象，只引用直接相关的原句。",
+        )
+    return (
+        "资料：未预约的读者须在前台登记，不得直接进入展厅。离馆时请归还证件。"
+        "\n\n已预约的读者可刷卡入场。\n问题：没预约能直接入场吗？",
+        '{"quotes":["未预约的读者须在前台登记，不得直接进入展厅。"],"answer":"未预约的读者须在前台登记，不得直接进入展厅。"}',
+        reminder,
+    )
+
+
+def _answer_payload(question: str, passages: list[str], *, joint: bool = False) -> dict:
     settings = get_settings()
     instructions = (
         "根据资料回答问题。先在 quotes 中逐字摘抄能回答问题的原句，再在 answer 中完整回答。"
@@ -128,15 +162,21 @@ def _answer_payload(question: str, passages: list[str]) -> dict:
     # For multi-part questions demonstrate that each fact needs its own quote.
     parts = re.split("[，,；;]", question)
     asks = sum(bool(re.search("谁|什么|哪|怎样|如何|几|多久|多少", part)) for part in parts)
-    if len(passages) > 1 and (asks >= 2 or "分别" in question or "各是" in question):
+    multi = len(passages) > 1 and (asks >= 2 or "分别" in question or "各是" in question)
+    deepseek = settings.llm_provider == "deepseek"
+    material = "\n\n".join(passages)
+    request = f"资料：{material}\n问题：{question}"
+    if multi:
+        instructions += "每个子问题都要有相应的逐字摘录，来自不同段落的证据分别放入 quotes。"
+    if not deepseek:
+        example, reply, reminder = _local_example(question.rsplit("\n本次追问：", 1)[-1], multi=multi, joint=joint)
+        request += reminder
+    elif multi:
         example = "资料：图书馆每日 08:00 开放。\n\n图书馆位于西楼。\n问题：图书馆在哪，几点开门？"
         reply = '{"quotes":["图书馆位于西楼。","图书馆每日 08:00 开放。"],"answer":"图书馆在西楼，每天 08:00 开门。"}'
-        instructions += "每个子问题都要有相应的逐字摘录，来自不同段落的证据分别放入 quotes。"
     else:
         example = "资料：图书馆每日 08:00 开放。\n问题：图书馆几点开门？"
         reply = '{"quotes":["图书馆每日 08:00 开放。"],"answer":"图书馆每天 08:00 开门。"}'
-    material = "\n\n".join(passages)
-    deepseek = settings.llm_provider == "deepseek"
     if deepseek:
         instructions += (
             '只返回一个合法的 JSON 对象，键按此顺序输出：'
@@ -151,7 +191,7 @@ def _answer_payload(question: str, passages: list[str]) -> dict:
             {"role": "system", "content": instructions},
             {"role": "user", "content": example},
             {"role": "assistant", "content": reply},
-            {"role": "user", "content": f"资料：{material}\n问题：{question}"},
+            {"role": "user", "content": request},
         ],
     }
     if deepseek:
@@ -223,9 +263,9 @@ def synthesize(passages: list[str]) -> Synthesis:
         raise HTTPException(502, "Invalid summary from language model") from None
 
 
-def generate_answer(question: str, passages: list[str]) -> ModelAnswer:
+def generate_answer(question: str, passages: list[str], *, joint: bool = False) -> ModelAnswer:
     try:
-        return ModelAnswer.model_validate_json(_complete(_answer_payload(question, passages)))
+        return ModelAnswer.model_validate_json(_complete(_answer_payload(question, passages, joint=joint)))
     except ValueError:
         raise HTTPException(502, "Invalid structured answer from language model") from None
 

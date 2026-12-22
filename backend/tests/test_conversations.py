@@ -503,10 +503,14 @@ def test_joint_answer_balanced_and_private(client, chat, monkeypatch):
     _new_text(client, base, headers, "未选.txt", "借阅期限为 100 天。")
     def embed(texts):
         assert not any("100 天" in text for text in texts)
-        return [[1., 0.] if "35 天" not in t else [0.8, 0.6] for t in texts]
+        # The second document ranks first. Material labels still follow the user's order.
+        return [[0.8, 0.6] if "28 天" in t else [1., 0.] for t in texts]
     monkeypatch.setattr(model_client, "embed", embed)
-    def generate(prompt, passages):
-        assert len(passages) == 2 and any("35 天" in s for s in passages)
+    def generate(prompt, passages, *, joint):
+        assert joint is True
+        assert len(passages) == 2
+        assert passages[0].startswith("材料甲原文\n") and "28 天" in passages[0]
+        assert passages[1].startswith("材料乙原文\n") and "35 天" in passages[1]
         return model_client.ModelAnswer(answer="分别为 28 天和 35 天。", quotes=[POLICY, "借阅期限为 35 天。"])
     monkeypatch.setattr(model_client, "generate_answer", generate)
     scope = {"ids": [first, second], "task": "ask"}
@@ -517,10 +521,12 @@ def test_joint_answer_balanced_and_private(client, chat, monkeypatch):
     scope["task"] = "compare"
     assert "有差异" in client.post(thread + "/messages", headers=headers, json=payload).json()["answer"]["content"]
     scope["task"] = "ask"
-    monkeypatch.setattr(model_client, "generate_answer", lambda *_: model_client.ModelAnswer(answer=POLICY, quotes=[POLICY]))
+    monkeypatch.setattr(model_client, "generate_answer",
+                        lambda *_, **kw: model_client.ModelAnswer(answer=POLICY, quotes=[POLICY]))
     partial = client.post(thread + "/messages", headers=headers, json=payload).json()["answer"]
     assert "分文档摘录" in partial["content"] and len(partial["citations"]) == 2
-    monkeypatch.setattr(model_client, "generate_answer", lambda *_: model_client.ModelAnswer(answer="错误 60", quotes=["错误 60"]))
+    monkeypatch.setattr(model_client, "generate_answer",
+                        lambda *_, **kw: model_client.ModelAnswer(answer="错误 60", quotes=["错误 60"]))
     recovered = client.post(thread + "/messages", headers=headers, json=payload).json()["answer"]
     assert "60" not in recovered["content"] and "有差异" in recovered["content"]
     assert {c["document_id"] for c in recovered["citations"]} == {first, second}
@@ -604,16 +610,18 @@ def test_wrong_charge_is_not_streamed_or_saved(client, chat, monkeypatch):
     assert client.get(thread + "/messages", headers=headers).json()[-1] == answer
 
 
-def test_explicit_short_code_matches_only_whole_tokens(client, chat, monkeypatch):
+@pytest.mark.parametrize("code", ["PC0", "PX02", "NX-17", "TS_4-B"])
+def test_explicit_code_matches_only_whole_tokens(client, chat, monkeypatch, code):
     base, thread, headers = chat
-    _new_text(client, base, headers, "other.txt", "设备PC01表示离线。")
-    doc = _new_text(client, base, headers, "guide.txt", "设备PC0表示启动成功。")
+    _new_text(client, base, headers, "other.txt", f"设备{code}1表示离线。设备{code}-PRO需要更新。")
+    expected = f"设备{code}表示启动成功。"
+    doc = _new_text(client, base, headers, "guide.txt", expected)
     monkeypatch.setattr(model_client, "embed", lambda texts: [
-        [1.0, 0.0] if "如何描述" in t or "PC01" in t else [0.0, 1.0] for t in texts
+        [1.0, 0.0] if "如何描述" in t or "离线" in t else [0.0, 1.0] for t in texts
     ])
     monkeypatch.setattr(model_client, "stream_answer", lambda *_: pytest.fail("Expected a literal answer"))
-    body = {"question": "文中如何描述“PC0”？"}
+    body = {"question": f"文中如何描述“{code.lower()}”？"}
     hits = client.post(base + "/search", headers=headers, json=body).json()
     assert [hit["document_id"] for hit in hits] == [doc]
     result = _events(client, thread, headers, body)[-1][1]["answer"]
-    assert result["answered"] and result["citations"][0]["text"] == "设备PC0表示启动成功。"
+    assert result["answered"] and result["citations"][0]["text"] == expected
