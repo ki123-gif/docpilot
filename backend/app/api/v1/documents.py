@@ -39,6 +39,7 @@ def upload_document(
     """Use background=true for durable parsing and indexing. Duplicate content returns 409."""
     result = service.upload_document(db, user.id, knowledge_base_id, file, background=background)
     if background:
+        document_worker.notify()
         response.status_code = status.HTTP_202_ACCEPTED
     return result
 

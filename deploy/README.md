@@ -124,6 +124,12 @@ docker compose -p docpilot-stack --env-file deploy/stack.env.example -f deploy/c
 
 命令会打印报告路径。打开 `deploy/local/quality/<UTC 时间>/report.html` 查看逐题对照，同目录有 `results.json`。生成的文件仅在本机保留。[指标定义和实测结果](../docs/quality.md)说明了检查条件和局限。GitHub Actions 执行离线数据与计分测试，完整模型评测在本机运行。
 
+## 索引与检索压测
+
+在仓库根目录使用已安装后端开发依赖的 Python 运行 `python -B -X utf8 deploy/benchmark_rag.py`。需要 Docker 和 `pgvector/pgvector:pg17` 镜像。脚本新建临时数据库，使用合成文本和模拟向量，不调用模型。完成后自动停止并移除临时容器。
+
+脚本统计 48 个短块的索引请求及 SQL 次数，验证两个请求同时写入同一块的结果，按 100、1,000、10,000 块分别执行单客户端和四客户端检索。最后只在测试库中建立 HNSW 索引，查看纯向量前 64 条是否包含低相似度原文。详见[压测口径和局限](../docs/quality.md#索引与并发检索压测)。
+
 ## 自动化验证
 
 ```powershell

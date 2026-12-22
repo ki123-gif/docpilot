@@ -3,13 +3,14 @@ from time import monotonic
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import Integer, case, cast, false, func, literal, or_, select, true, update
+from sqlalchemy import Integer, case, cast, false, func, literal, or_, select, true
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.models import Document, DocumentChunk, KnowledgeBase
 from app.schemas.rag import Answer, IndexProgress, Question, Source
 from app.services import model_client, reading_service
+from app.services.chunk_indexing import MAX_BATCH_SIZE, bounded_batch, save_vectors
 from app.services.knowledge_base_service import get_knowledge_base
 from app.services.lexical import SPACING, analyze, code_pattern
 from app.services.measurements import checked_answer, supports_measure as supports_measure
@@ -17,7 +18,6 @@ from app.services.measurements import checked_answer, supports_measure as suppor
 
 # Bound synchronous work per request. A successful batch survives retries.
 INDEX_SECONDS = 30
-BATCH_SIZE = 2
 MAX_KEYWORD_BONUS = 0.08
 
 
@@ -33,20 +33,23 @@ def _documents(owner_id: UUID, base_id: UUID):
     )
 
 
+def _scope(owner_id, base_id, only):
+    scope = (DocumentChunk.document_id.in_(_documents(owner_id, base_id)),)
+    if only is not None:
+        scope += (DocumentChunk.document_id.in_(only),)
+    return scope
+
+
+def _pending(space):
+    return or_(DocumentChunk.embedding.is_(None), DocumentChunk.embedding_space.is_distinct_from(space))
+
+
 def index_chunks(db: Session, owner_id: UUID, base_id: UUID,
                  only: list[UUID] | None = None) -> IndexProgress:
     if get_knowledge_base(db, owner_id, base_id) is None:
         raise HTTPException(404, "Knowledge base not found")
     space = model_client.embedding_space()
-    pending = (
-        DocumentChunk.document_id.in_(_documents(owner_id, base_id)),
-        or_(
-            DocumentChunk.embedding.is_(None),
-            DocumentChunk.embedding_space.is_distinct_from(space),
-        ),
-    )
-    if only:
-        pending += (DocumentChunk.document_id.in_(only),)
+    pending = (*_scope(owner_id, base_id, only), _pending(space))
     deadline = monotonic() + INDEX_SECONDS
     indexed = 0
     while True:
@@ -54,37 +57,28 @@ def index_chunks(db: Session, owner_id: UUID, base_id: UUID,
             select(DocumentChunk.id, DocumentChunk.content)
             .where(*pending)
             .order_by(DocumentChunk.id)
-            .limit(BATCH_SIZE)
+            .limit(MAX_BATCH_SIZE)
         ).all()
         db.commit()
         if not batch:
             return IndexProgress(indexed=indexed, remaining=0)
+        batch = bounded_batch(batch)
         vectors = model_client.embed([row.content for row in batch])
         # Recheck ownership and pending status after the model call. Never recreate
         # deleted chunks or replace a vector already stored by a concurrent request.
-        for row, vector in zip(batch, vectors, strict=True):
-            saved = db.scalar(
-                update(DocumentChunk)
-                .where(DocumentChunk.id == row.id, *pending)
-                .values(embedding=vector, embedding_space=space)
-                .returning(DocumentChunk.id)
-                .execution_options(synchronize_session=False)
-            )
-            if saved is not None:
-                indexed += 1
+        indexed += save_vectors(db, batch, vectors, space, *pending)
         db.commit()
         if monotonic() >= deadline:
             break
     remaining = db.scalar(select(func.count()).select_from(DocumentChunk).where(*pending))
+    db.commit()
     return IndexProgress(indexed=indexed, remaining=remaining)
 
 
-def _ranked_chunks(scope, query_vector, question: str, balanced: bool):
+def _ranked_chunks(scope, query_vector, question: str, balanced: bool, limit: int):
     """Rank the whole authorized scope before the limit, including weak vector hits."""
     query = analyze(question)
     distance = DocumentChunk.embedding.cosine_distance(query_vector)
-    # Calculate vector scores and normalize text once per eligible chunk. Only IDs
-    # and scores leave this stage; source text is fetched verbatim for finalists.
     code = code_pattern(question)
     if code:
         # A near-identical equipment code is not evidence for a literal lookup.
@@ -96,11 +90,14 @@ def _ranked_chunks(scope, query_vector, question: str, balanced: bool):
         body = func.lower(body)
     for char in SPACING:
         body = func.replace(body, char, "")
+    # OFFSET 0 keeps PostgreSQL from inlining the normalized expression into
+    # every keyword check. Stream rows to the scorer instead of materializing
+    # the full text of every chunk in a temporary relation.
     candidates = select(
         DocumentChunk.id, DocumentChunk.document_id,
         (1.0 - distance).label("similarity"),
         body.label("body"),
-    ).where(*scope).cte("candidates").prefix_with("MATERIALIZED")
+    ).where(*scope).offset(0).subquery("candidates")
     c = candidates.c
     exact = true() if code else or_(false(), *(func.strpos(c.body, p) > 0 for p in query.phrases))
     hits = sum((cast(func.strpos(c.body, t) > 0, Integer) for t in query.terms), literal(0))
@@ -119,21 +116,28 @@ def _ranked_chunks(scope, query_vector, question: str, balanced: bool):
     strong = (s.hits >= 3) & (s.hits * 3 >= count * 2)
     bonus = case((strong, MAX_KEYWORD_BONUS * coverage), else_=0.0)
     eligible = s.exact | (s.similarity + bonus >= threshold)
-    order = (s.exact.desc(), (s.similarity + 0.12 * coverage).desc(), s.id)
-    if balanced:
-        rank = func.row_number().over(partition_by=s.document_id, order_by=order)
-        order = (rank, *order)
+    score = (s.similarity + 0.12 * coverage).label("score")
+    order = (s.exact.desc(), score.desc(), s.id)
+    rank = func.row_number().over(partition_by=s.document_id, order_by=order) if balanced else literal(0)
+    # Sort narrow rows. Fetch the original text and filename only for the winners.
+    finalists = (
+        select(s.id, s.document_id, s.similarity, s.exact, score, rank.label("doc_rank"))
+        .where(eligible)
+        .order_by(*((rank, *order) if balanced else order))
+        .limit(limit)
+        .subquery()
+    )
+    f = finalists.c
     return (
         select(
-            s.id.label("chunk_id"), s.document_id, Document.filename,
+            f.id.label("chunk_id"), f.document_id, Document.filename,
             DocumentChunk.page_number, DocumentChunk.chunk_index,
-            DocumentChunk.content.label("text"), s.similarity,
+            DocumentChunk.content.label("text"), f.similarity,
         )
-        .select_from(scored)
-        .join(DocumentChunk, DocumentChunk.id == s.id)
-        .join(Document, Document.id == s.document_id)
-        .where(eligible)
-        .order_by(*order)
+        .select_from(finalists)
+        .join(DocumentChunk, DocumentChunk.id == f.id)
+        .join(Document, Document.id == f.document_id)
+        .order_by(f.doc_rank, f.exact.desc(), f.score.desc(), f.id)
     )
 
 
@@ -141,27 +145,33 @@ def search(db: Session, owner_id: UUID, base_id: UUID, request: Question,
            document_id: UUID | None = None, *, document_ids: list[UUID] | None = None) -> list[Source]:
     # Index only the same sources we will search, including single-document reading.
     selected = [document_id] if document_id is not None else document_ids
-    progress = index_chunks(db, owner_id, base_id, only=selected)
-    if progress.remaining:
-        raise HTTPException(
-            409, {"message": "Run POST /index again to finish indexing.", "remaining": progress.remaining}
-        )
+    if document_id is not None and document_ids is not None and document_id not in document_ids:
+        selected = []
     space = model_client.embedding_space()
-    scope = (
-        DocumentChunk.document_id.in_(_documents(owner_id, base_id)),
-        DocumentChunk.embedding_space == space,
-        DocumentChunk.embedding.is_not(None),
-    )
-    if document_id is not None:
-        scope += (DocumentChunk.document_id == document_id,)
-    if document_ids:
-        scope += (DocumentChunk.document_id.in_(document_ids),)
-    if db.scalar(select(DocumentChunk.id).where(*scope).limit(1)) is None:
-        return []
+    scope = _scope(owner_id, base_id, selected)
+    available = select(DocumentChunk.id).where(*scope)
+    # Already indexed libraries require just one preflight round trip.
+    state = db.execute(
+        select(available.exists(), available.where(_pending(space)).exists())
+        .where(KnowledgeBase.id == base_id, KnowledgeBase.owner_id == owner_id)
+    ).one_or_none()
+    if state is None:
+        raise HTTPException(404, "Knowledge base not found")
     db.commit()
+    has_chunks, needs_index = state
+    if not has_chunks:
+        return []
+    if needs_index:
+        progress = index_chunks(db, owner_id, base_id, only=selected)
+        if progress.remaining:
+            raise HTTPException(
+                409, {"message": "Run POST /index again to finish indexing.", "remaining": progress.remaining}
+            )
     query_vector = model_client.embed([request.question])[0]
-    ranked = _ranked_chunks(scope, query_vector, request.question, balanced=bool(document_ids))
-    rows = db.execute(ranked.limit(max(request.top_k, len(document_ids or [])))).mappings().all()
+    scope = (*scope, DocumentChunk.embedding_space == space, DocumentChunk.embedding.is_not(None))
+    ranked = _ranked_chunks(scope, query_vector, request.question, balanced=bool(document_ids),
+                            limit=max(request.top_k, len(document_ids or [])))
+    rows = db.execute(ranked).mappings().all()
     db.commit()
     return [Source.model_validate(row) for row in rows]
 

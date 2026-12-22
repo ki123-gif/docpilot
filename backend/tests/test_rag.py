@@ -3,12 +3,13 @@ import socket
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import event, func, select, update
+from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.models import Document, DocumentChunk
 from app.schemas.document import Synthesis
-from app.schemas.rag import Source
+from app.schemas.rag import Question, Source
 from app.services import model_client, rag_service
 from app.services.rag_service import grounded_answer
 
@@ -71,6 +72,63 @@ def test_empty_or_failed_documents_cannot_answer(client, library, connection):
     assert client.post(path + "/search", headers=headers, json=QUESTION).json() == []
     answer = client.post(path + "/ask", headers=headers, json=QUESTION).json()
     assert not answer["answered"] and answer["citations"] == []
+
+
+def test_bulk_index_maps_vectors_and_preserves_racing_write(client, library, connection, monkeypatch):
+    path, headers = library
+    pages = [f"page-{i}" for i in range(9)]
+    seed_document(connection, path, pages)
+    batches = []
+
+    def embed(items):
+        assert not connection.in_transaction()
+        batches.append(items)
+        if len(batches) == 1:
+            # A concurrent request has finished the first chunk during inference.
+            connection.execute(update(DocumentChunk).where(DocumentChunk.content == items[0])
+                               .values(embedding=[99.0, 1.0], embedding_space=model_client.embedding_space()))
+            connection.commit()
+        return [[float(pages.index(item)), 1.0] for item in items]
+
+    monkeypatch.setattr(model_client, "embed", embed)
+    response = client.post(path + "/index", headers=headers)
+    assert response.json() == {"indexed": 8, "remaining": 0}
+    assert list(map(len, batches)) == [8, 1]
+    rows = connection.execute(select(DocumentChunk.content, DocumentChunk.embedding)).all()
+    for content, vector in rows:
+        assert vector[0] == (99 if content == batches[0][0] else pages.index(content))
+
+
+def test_indexed_search_releases_connection_and_respects_empty_scope(
+        client, owner, library, connection, monkeypatch):
+    path, headers = library
+    doc = seed_document(connection, path, [POLICY])
+    args = (UUID(owner[0]), UUID(path.split("/")[-1]), Question(**QUESTION))
+    calls = []
+
+    def embed(items):
+        assert not connection.in_transaction()
+        calls.extend(items)
+        return [[1.0, 0.0] for _ in items]
+
+    monkeypatch.setattr(model_client, "embed", embed)
+    with Session(connection) as db:
+        assert rag_service.search(db, *args, document_ids=[]) == []
+        assert calls == []
+        assert client.post(path + "/index", headers=headers).json()["indexed"] == 1
+        statements = []
+
+        def record(conn, cursor, statement, parameters, context, executemany):
+            statements.append(statement)
+
+        event.listen(connection, "before_cursor_execute", record)
+        try:
+            results = rag_service.search(db, *args, document_ids=[doc])
+        finally:
+            event.remove(connection, "before_cursor_execute", record)
+        assert len(statements) == 2
+        assert calls == [POLICY, QUESTION["question"]]
+        assert results[0].text == POLICY
 
 
 def test_question_validation(client, library):
@@ -158,8 +216,9 @@ def test_large_index_resumes_without_partial_answers(client, library, connection
         limited.setattr(rag_service, "INDEX_SECONDS", 0)
         response = client.post(path + "/ask", headers=headers, json=QUESTION)
     assert response.status_code == 409
-    assert response.json()["detail"]["remaining"] == 17
-    assert client.post(path + "/index", headers=headers).json() == {"indexed": 17, "remaining": 0}
+    remaining = 19 - rag_service.MAX_BATCH_SIZE
+    assert response.json()["detail"]["remaining"] == remaining
+    assert client.post(path + "/index", headers=headers).json() == {"indexed": remaining, "remaining": 0}
     assert connection.scalar(select(func.count(DocumentChunk.embedding))) == 19
 
 

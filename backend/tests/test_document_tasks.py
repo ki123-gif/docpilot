@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from fastapi import HTTPException
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
@@ -74,6 +76,7 @@ def test_resume_committed_batches_and_ignore_cancelled_result(client, owner, con
     assert not step(connection)
     assert client.post(url + "/task?action=retry", headers=h).status_code == 200
     with Session(connection) as db:
+        assert not jobs.renew(db, old)
         jobs.embed_batch(db, old)
     assert read()["indexed_chunks"] == 2
     calls = []
@@ -113,6 +116,66 @@ def test_expired_lease_and_deleted_result(client, owner, connection, monkeypatch
     assert connection.scalar(select(func.count(DocumentChunk.id))) == 0
     connection.rollback()
     upload(client, path, h)
+
+
+def test_only_current_live_lease_can_renew(client, owner, connection, monkeypatch):
+    path = library(client, owner[1])
+    upload(client, path, owner[1])
+    with Session(connection) as db:
+        work = jobs.claim(db)
+        db.execute(update(Document).values(task_due=func.now() + timedelta(seconds=5)))
+        db.commit()
+        before = db.execute(select(Document.task_due, Document.updated_at)).one()
+        assert jobs.renew(db, work)
+        after = db.execute(select(Document.task_due, Document.updated_at)).one()
+        assert after.task_due > before.task_due and after.updated_at == before.updated_at
+        with monkeypatch.context() as clock:
+            clock.setattr(jobs, "monotonic", lambda: work.started + jobs.RENEW_WINDOW)
+            assert not jobs.renew(db, work)
+        db.commit()
+        expire(connection)
+        assert not jobs.renew(db, work)
+        replacement = jobs.claim(db)
+        assert replacement.token != work.token
+        assert not jobs.renew(db, work)
+        assert jobs.renew(db, replacement)
+
+
+def test_crash_limit_does_not_delay_other_work(client, owner, connection):
+    path = library(client, owner[1])
+    first = upload(client, path, owner[1])
+    with Session(connection) as db:
+        old = jobs.claim(db)
+        db.execute(update(Document).values(task_due=func.now() - timedelta(seconds=5),
+                                           retry_count=len(jobs.DELAYS)))
+        db.commit()
+    second = upload(client, path, owner[1], b"Another document")
+    with Session(connection) as db:
+        assert str(jobs.claim(db).id) == second["id"]
+        assert not jobs.renew(db, old)
+    assert client.get(path + "/" + first["id"], headers=owner[1]).json()["status"] == "failed"
+
+
+def test_queue_notifications_and_active_lease(client, owner, connection, monkeypatch):
+    path = library(client, owner[1])
+    monkeypatch.setattr(jobs, "_wake", jobs.Event())
+    url = path + "/" + upload(client, path, owner[1])["id"] + "/task"
+    assert jobs._wake.is_set()
+    jobs._wake.clear()
+    assert client.post(url + "?action=cancel", headers=owner[1]).status_code == 200
+    assert not jobs._wake.is_set()
+    assert client.post(url + "?action=retry", headers=owner[1]).status_code == 200
+    assert jobs._wake.is_set()
+    active = jobs.ActiveLease()
+    with Session(connection) as db:
+        def embed(items):
+            assert active.work.indexing and not db.in_transaction()
+            return vectors(items)
+
+        monkeypatch.setattr(jobs.model_client, "embed", embed)
+        assert jobs.run_one(db, active) and active.work is None
+        assert jobs.run_one(db, active) and active.work is None
+        assert db.scalar(select(Document.status)) == "ready"
 
 
 def test_bounded_model_retries_and_manual_recovery(client, owner, connection, monkeypatch):

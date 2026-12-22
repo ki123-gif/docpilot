@@ -1,4 +1,5 @@
 """Run the offline backend suite from a clean copy against a disposable pgvector DB."""
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import secrets
@@ -11,7 +12,8 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def main():
+@contextmanager
+def isolated_backend():
     with TemporaryDirectory(prefix="docpilot-tests-") as temp:
         work = Path(temp)
         for name in ("pytest.ini", ".env.example", "backend/alembic.ini", "docs/openapi.json"):
@@ -50,10 +52,15 @@ def main():
             python = [sys.executable, "-B", "-X", "utf8", "-m"]
             subprocess.run([*python, "alembic", "upgrade", "head"], env=env,
                            cwd=work / "backend", check=True)
-            subprocess.run([*python, "pytest", "-q", "--tb=short", "backend/tests"],
-                           env=env, cwd=work, check=True)
+            yield work, env
         finally:
             subprocess.run(["docker", "stop", cid], check=True, stdout=subprocess.DEVNULL)
+
+
+def main():
+    with isolated_backend() as (work, env):
+        subprocess.run([sys.executable, "-B", "-X", "utf8", "-m", "pytest", "-q", "--tb=short", "backend/tests"],
+                       env=env, cwd=work, check=True)
 
 
 if __name__ == "__main__":
