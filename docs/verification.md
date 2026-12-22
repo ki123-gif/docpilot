@@ -87,7 +87,7 @@
 
 | 任务 | 检查内容 |
 | --- | --- |
-| frontend | Node 24 安装锁定依赖，生成 Next.js 路由类型，执行 TypeScript 和 ESLint |
+| frontend | Node 24 安装锁定依赖，运行[聊天单元测试](../frontend/tests/chat-state.test.mts)，生成 Next.js 路由类型，执行 TypeScript 和 ESLint |
 | backend | Python 3.14 校验安装包哈希和依赖一致性，复核两份锁文件，执行 Ruff 和评测脚本测试，再用临时 PostgreSQL 17 + pgvector 验证迁移及离线 pytest（含 OpenAPI 快照比对） |
 | images | 检查 Git 跟踪路径和两个配置模板，验证 Compose 配置，构建 API、OCR 和 Web 生产镜像 |
 
@@ -104,8 +104,9 @@ $python = ".\backend\.venv\Scripts\python.exe"
 & $python -B deploy/test_backend.py
 Push-Location frontend
 npm ci --no-audit --no-fund
+npm test
 npm run typecheck
-npm run lint -- app scripts --max-warnings=0
+npm run lint -- app scripts tests --max-warnings=0
 Pop-Location
 docker compose -p docpilot-ci --env-file deploy/stack.env.example -f deploy/compose.yaml config --quiet
 docker build -t docpilot-api:ci backend

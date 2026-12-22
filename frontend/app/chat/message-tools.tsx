@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Bookmark, Check, Copy, Pencil, RefreshCw, ThumbsDown, ThumbsUp } from "lucide-react";
-import { api, problem, scopeName, scopeFiles, type Scope, type ChatMode, type Doc, type Message } from "../lib/api";
+import { api, problem, scopeName, scopeFiles, type Doc, type Message } from "../lib/api";
+import type { Replay } from "./chat-state.mts";
 import { Modal, Notice } from "../ui/common";
 
 export function MessageTools({ path, message, replay, busy }: {
@@ -90,16 +91,6 @@ export function MessageTools({ path, message, replay, busy }: {
     </>
   );
 }
-
-export type Replay = {
-  id: string;
-  value: string;
-  edit: boolean;
-  mode: ChatMode;
-  documentId?: string;
-  scope?: Scope;
-  legacy: boolean;
-};
 
 export function ReplayDialog({ retry, docs, model, close, submit }: {
   retry: Replay;

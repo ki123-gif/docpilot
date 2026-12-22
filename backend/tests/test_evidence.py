@@ -4,7 +4,7 @@ from uuid import uuid4
 import pytest
 
 from app.schemas.rag import Source
-from app.services import conversation_service, rag_service, reading_service
+from app.services import conversation_context, rag_service, reading_service
 from app.services.model_client import ModelAnswer
 
 FEES = "借阅费为10元，押金为50元。"
@@ -104,9 +104,9 @@ def test_code_lookup_checks_token_boundaries():
 ])
 def test_context_for_elliptical_questions_only(monkeypatch, question, uses_history):
     previous = "试用期员工如何借书？"
-    monkeypatch.setattr(conversation_service, "_recent_pairs",
+    monkeypatch.setattr(conversation_context, "_recent_pairs",
                         lambda *_: [(previous, "不要当作证据", True, True, None, None)])
-    query = conversation_service._contextualize(None, None, question, 2)
+    query = conversation_context.contextualize(None, None, question, 2)
     assert (previous in query) is uses_history
     assert "不要当作证据" not in query and query.endswith(question)
 

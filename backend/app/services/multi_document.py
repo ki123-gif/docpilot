@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.models import Document, KnowledgeBase
 from app.schemas.conversation import DocumentScope
 from app.schemas.rag import Answer, Question, Source
-from app.services import model_client, rag_service, reading_service
+from app.services import lexical, model_client, rag_service, reading_service
 
 
 def documents(db: Session, owner: UUID, base: UUID, scope: DocumentScope, *, lock: bool = False):
@@ -45,16 +45,17 @@ def _summary(db: Session, owner: UUID, base: UUID, names: dict[UUID, str]):
 
 def _excerpts(query: str, sources: list[Source]) -> list[Source]:
     """Choose short verbatim sentences, preferring question terms, in each ranked excerpt."""
-    terms = set(reading_service._terms(query))
+    terms = set(lexical.terms(query))
     seen = set()
     result = []
     for source in sources:
-        candidates = [m.group().strip() for m in reading_service._SENTENCES.finditer(source.text)]
-        candidates = [s for s in candidates if s and (source.document_id, s) not in seen]
+        candidates = [
+            s for s in lexical.sentences(source.text) if s and (source.document_id, s) not in seen
+        ]
         if not candidates:
             continue
         text = max(candidates, key=lambda s: (
-            len(terms.intersection(reading_service._terms(s))),
+            len(terms.intersection(lexical.terms(s))),
             bool(re.search(r"\d", s)), len(s) >= 10,
         ))
         seen.add((source.document_id, text))
@@ -148,12 +149,12 @@ def answer(db: Session, owner: UUID, base: UUID, scope: DocumentScope, query: st
 
     # Never present an unverified synthesis. Recover exact sentences only when
     # both retrieval and meaningful words from the question support them.
-    terms = set(reading_service._terms(query)) - {
+    terms = set(lexical.terms(query)) - {
         "多少", "分别", "文档", "内容", "哪些", "问题", "什么", "如何", "要求", "规定", "the", "what",
     }
     verified = list(result.citations)
     for item in _excerpts(query, sources):
-        overlap = terms.intersection(reading_service._terms(item.text))
+        overlap = terms.intersection(lexical.terms(item.text))
         if (item.document_id not in cited and overlap and rag_service.supports_measure(query, item.text) and
                 (len(overlap) >= 2 or any(word.isascii() and len(word) >= 4 for word in overlap))):
             verified.append(item)

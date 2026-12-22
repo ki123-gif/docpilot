@@ -1,4 +1,5 @@
 """Bounded lexical evidence shared by document retrieval and reading suggestions."""
+from collections.abc import Iterator
 from dataclasses import dataclass
 import re
 
@@ -13,6 +14,14 @@ _GENERIC = {
     "问题", "有关", "包括", "请问", "是否", "the", "what", "how", "when", "where",
 }
 _END = re.compile(r"(?:包括哪些内容|是多久|是多少|是什么|有哪些|有哪些要点|是指什么)$")
+
+# Full sentences or bounded exact subspans. Never join across a page or invent a page number.
+_SENTENCES = re.compile(r"[^\n。！？!?；;]{1,160}?(?:[。！？!?；;]+|(?<=\.)(?=\s)|(?=\n|$))|[^\n。！？!?；;]{1,160}")
+
+
+def sentences(text: str) -> Iterator[str]:
+    for match in _SENTENCES.finditer(text):
+        yield match.group().strip()
 
 
 # Wording queries are independent of previous turns, even after a pronoun question.

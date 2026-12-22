@@ -4,8 +4,6 @@ import { Check, ChevronDown, Files, Scale, MessagesSquare, X } from "lucide-reac
 import { scopeFiles, scopeName, type Doc, type Scope } from "../lib/api";
 import { Modal } from "../ui/common";
 
-export const overviewQuestion = "对比所选文档的主要异同";
-
 export function ScopePicker({ docs, active, selected, busy, cloud, change }: {
   docs: Doc[]; active?: Scope; selected?: Doc; busy: boolean; cloud: boolean;
   change: (value?: Scope) => void;

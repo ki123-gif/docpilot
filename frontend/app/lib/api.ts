@@ -229,25 +229,26 @@ export async function readPDF(path: string, signal: AbortSignal) {
 
 export type ChatMode = "auto" | "chat";
 
+export type TurnRequest = {
+  question: string;
+  replay_from?: string;
+} & (
+  | { mode: "chat"; document_id?: never; scope?: never }
+  | { mode: "auto"; document_id?: string; scope?: never }
+  | { mode: "auto"; document_id?: never; scope: Scope }
+);
+
 export async function stream(
   path: string,
-  question: string,
+  turn: TurnRequest,
   signal: AbortSignal,
   append: (fragment: string) => void,
   generation: string,
-  mode: ChatMode,
-  documentId?: string,
-  replayFrom?: string,
-  scope?: Scope,
 ) {
   const response = await request(path + "/stream", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-DocPilot-Model": generation },
-    body: JSON.stringify({
-      question, mode, replay_from: replayFrom,
-      document_id: mode === "auto" && !scope ? documentId : undefined,
-      scope: mode === "auto" ? scope : undefined,
-    }),
+    body: JSON.stringify(turn),
     signal,
   });
   if (!response.body || !response.headers.get("content-type")?.includes("text/event-stream"))

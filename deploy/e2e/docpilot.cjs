@@ -252,7 +252,22 @@ const email = "reader-" + Date.now() + "@example.com",
     await btn("发送问题").click();
     await p.locator(".assistant .answer-text").filter({ hasText: "Qwen3-0.6B" }).waitFor();
     await btn("自由聊天").click();
-    await p.getByRole("textbox", { name: "自由聊天消息" }).fill("用一个词描述春天");
+    const chatInput = p.getByRole("textbox", { name: "自由聊天消息" });
+    const prompt = "用一个词描述春天";
+    await chatInput.fill(prompt);
+    // Hold only the first request. The Stop button must abort it in Chrome.
+    const streamPath = "**/messages/stream";
+    await p.route(streamPath, () => {}, { times: 1 });
+    const [attempt] = await Promise.all([p.waitForRequest(streamPath), btn("发送问题").click()]);
+    assert.deepEqual(attempt.postDataJSON(), { mode: "chat", question: prompt });
+    await Promise.all([
+      p.waitForEvent("requestfailed", (request) => request === attempt),
+      btn("停止生成").click(),
+    ]);
+    await txt("已停止生成。").waitFor();
+    assert.equal(await chatInput.inputValue(), prompt);
+    assert.equal(await p.locator(".bubble").count(), 2);
+    console.log("Stopped a pending chat turn, restored the draft and kept history intact");
     await btn("发送问题").click();
     await p.locator(".assistant .author small").nth(1).waitFor({ timeout: 75000 });
     assert.equal(await p.locator(".sources").count(), 0);
