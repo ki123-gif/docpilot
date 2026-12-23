@@ -25,6 +25,7 @@ def main():
             raise RuntimeError("Live API schema differs from docs/openapi.json")
         files, chinese = samples()
         files["sample"] = (docs / "demo" / "borrowing-guide.pdf").read_bytes()
+        files["update"] = (docs / "demo" / "borrowing-update.md").read_bytes()
         payload = {"chinese": chinese, "files": {k: base64.b64encode(v).decode() for k, v in files.items()}}
         run(*command, script, "--isolated", input=json.dumps(payload).encode())
 

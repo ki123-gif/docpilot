@@ -11,7 +11,7 @@ from uuid import uuid4
 import httpx2
 
 
-def verify(sample, scans, chinese):
+def verify(sample, update, scans, chinese):
     client = httpx2.Client(base_url="http://127.0.0.1:8001", timeout=100, trust_env=False)
     paths = client.get("/openapi.json").json()["paths"]
     expected = {(verb.upper(), path) for path in paths for verb in paths[path]}
@@ -122,7 +122,7 @@ def verify(sample, scans, chinese):
     assert len(call("GET", book)) == 2
     call("DELETE", book + "/" + favorite["id"], 204)
     print("PASS: synchronous turn, SSE follow-up, four stored messages")
-    alternate = ("修订版.md", "# 图书借阅\n试用期员工的借阅期限为 35 天。".encode(), "text/markdown")
+    alternate = ("分馆试行规则.md", update, "text/markdown")
     second = call("POST", docs, 201, files={"file": alternate})
     call("GET", docs + "/" + second["id"] + "/pdf", 404)
     compare = {"question": "对比所选文档的主要异同",
@@ -132,6 +132,12 @@ def verify(sample, scans, chinese):
     assert comparison["question"]["scope"] == compare["scope"]
     assert {s["document_id"] for s in comparison["answer"]["citations"]} == set(compare["scope"]["ids"])
     assert "35 天" in comparison["answer"]["content"]
+    compare["question"] = "试用期员工的借阅期限分别是多少天？"
+    demo = call("POST", extra + "/messages", 201, json=compare)["answer"]
+    for doc_id, days in zip(compare["scope"]["ids"], ("28 天", "35 天"), strict=True):
+        assert days in demo["content"]
+        assert any(c["document_id"] == doc_id and days in c["text"] for c in demo["citations"])
+    print("PASS: published demo files and question, both durations cited from the correct source")
     call("DELETE", docs + "/" + second["id"], 204)
     call("POST", extra + "/messages", 404, json=compare)
     call("DELETE", extra, 204)
@@ -223,4 +229,4 @@ if __name__ == "__main__":
         raise SystemExit("Use deploy/check_api.py to create an isolated project.")
     payload = json.load(sys.stdin)
     files = {k: base64.b64decode(v) for k, v in payload["files"].items()}
-    verify(files.pop("sample"), files, payload["chinese"])
+    verify(files.pop("sample"), files.pop("update"), files, payload["chinese"])

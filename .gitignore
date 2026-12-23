@@ -13,8 +13,11 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
-# Private PDF uploads
+# Private originals, runtime files and legacy installs
 /backend/storage/
+/DocPilotData/
+/deploy/stack.env
+*.gguf.part
 
 # Environment variables
 .env

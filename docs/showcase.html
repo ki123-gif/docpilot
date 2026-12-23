@@ -29,7 +29,14 @@ p{max-width:46em;font-size:17px}
 video,figure img,.diagram{width:100%;display:block;border-radius:14px;box-shadow:0 0 0 1px var(--line)}
 video{background:#133734;box-shadow:0 14px 45px #12373416}
 .row{padding-top:22px;font-size:15px;flex-wrap:wrap;gap:8px 24px}
-.row span{display:flex;gap:22px}
+.row span,nav,.chapters{display:flex;flex-wrap:wrap;gap:12px 22px}
+.chapters{padding-top:22px;gap:10px}
+.chapters button{font:inherit;font-size:15px;color:var(--ink);border:1px solid #b8d7cd;border-radius:7px;padding:6px 13px;background:white;cursor:pointer}
+.chapters button:hover,.chapters [aria-current="true"]{background:var(--green);border-color:var(--green);color:white}
+:focus-visible{outline:3px solid #ba7613;outline-offset:4px}
+.note{font-size:15px;margin-top:13px}
+.compare{background:#fff;border-left:4px solid #88b6ac;padding:16px 22px;margin-top:18px}
+.compare p{font-size:16px}
 .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;margin-top:28px}
 figcaption{font-size:15px;margin-top:12px}
 figure img:hover,.diagram:hover{box-shadow:0 0 0 2px #55aa97}
@@ -51,7 +58,17 @@ blockquote cite{display:block;margin-top:8px;color:var(--green);font-size:15px;f
 <small>本地文档问答　/　01:02</small>
 <h1>从一份 PDF 到<span>可核对的回答</span></h1>
 <p class="lead">试用期员工可以借书多久？上传两页借阅手册，看系统如何检索、回答，再把读者带回原文。</p>
-<video controls preload="auto" playsinline width="1600" style="aspect-ratio:16/9" poster="demo/poster.png" aria-label="DocPilot 中文操作实录" src="demo/docpilot.mp4"></video>
+<video controls preload="metadata" playsinline width="1600" style="aspect-ratio:16/9" poster="demo/poster.png" aria-label="DocPilot 中文操作实录" src="demo/docpilot.mp4"></video>
+<div class="chapters" role="group" aria-label="跳到视频章节">
+<button type="button" data-at="0">00:00　介绍</button>
+<button type="button" data-at="7.8">00:08　建库</button>
+<button type="button" data-at="17.08">00:17　上传</button>
+<button type="button" data-at="31.24">00:31　提问</button>
+<button type="button" data-at="41.52">00:42　查出处</button>
+<button type="button" data-at="47.08">00:47　历史</button>
+<button type="button" data-at="55.48">00:55　移动端</button>
+</div>
+<p class="note">视频记录了早期版本的手动索引步骤。当前版本会在上传后自动处理，任务显示「已就绪」即可提问。</p>
 <div class="row"><span>Chrome 实录 · 中文合成旁白与字幕</span><span><a href="demo/docpilot.mp4">打开视频</a><a href="demo/docpilot.zh-CN.srt" download>字幕文件</a><a href="demo/borrowing-guide.pdf">查看示例 PDF</a></span></div>
 </section>
 <section id="quote" class="evidence">
@@ -60,7 +77,8 @@ blockquote cite{display:block;margin-top:8px;color:var(--green);font-size:15px;f
 <h2>这 28 天出自哪里？</h2>
 <p>在视频 00:42 左右展开引用，可以看到文件名、原件页码和逐字摘录。点击下方页码即可独立核对。</p>
 <blockquote>试用期员工的借阅期限为 28 天。<cite><a href="demo/borrowing-guide.pdf#page=2">《借阅手册》 · 第 2 页</a></cite></blockquote>
-<p>后端核对模型给出的摘录，从本次检索结果中取出页码和文件名。缺少足够依据时，系统会提示用户并返回空引用列表。</p>
+<p>后端从本次检索到的原文中核对摘录、页码和文件名。缺少依据时，系统会提示用户并返回空引用列表。</p>
+<div class="compare"><strong>分馆规定也一样吗？</strong><p>另存 <a href="demo/borrowing-update.md" download>分馆试行规则</a>，和手册一起上传。选中两份文件后使用「对比分析」，分别核对手册的 28 天与分馆的 35 天。<a href="demo/README.md">查看讲解步骤</a></p></div>
 <div class="row"><a href="screenshots/chat.png">查看桌面端回答</a><a href="screenshots/chat-mobile.png">查看移动端回答</a></div>
 </div>
 <figure class="mobile"><a href="screenshots/chat-mobile.png"><img src="screenshots/chat-mobile.png" alt="手机上展开的第二页引用" width="390" style="aspect-ratio:390/844"></a></figure>
@@ -79,12 +97,26 @@ blockquote cite{display:block;margin-top:8px;color:var(--green);font-size:15px;f
 <section id="design">
 <small>03　/　系统设计</small>
 <h2>本机如何完成一次检索和回答</h2>
-<p>Next.js 转发同源请求，FastAPI 校验资源归属，pgvector 在当前知识库内检索。两个本地模型分别完成向量编码和答案生成。</p>
+<p>Next.js 转发同源请求，FastAPI 校验资源归属，pgvector 在当前知识库内检索。默认由本地 Qwen 模型分别编码和生成。选择 DeepSeek 后，问答生成会将问题、相关追问及检索片段发送到云端。</p>
 <a href="architecture.svg"><img class="diagram" src="architecture.svg" alt="服务架构、端口和持久化存储"></a>
-<a href="er.svg"><img class="diagram" src="er.svg" alt="六张业务表的字段和外键"></a>
-<div class="row"><span>本地验收 · 53 项 pytest 通过 · 28 个 API 操作通过</span><a href="openapi.json" download>OpenAPI 3.1 接口定义</a></div>
+<a href="er.svg"><img class="diagram" src="er.svg" alt="七张业务表的字段和外键"></a>
+<div class="row"><span><a href="verification.md">本地验收记录</a><a href="quality.md">问答质量评测</a></span><a href="openapi.json" download>OpenAPI 3.1 接口定义</a></div>
 </section>
 </main>
 <footer><span>DocPilot　/　离线演示材料 · 示例账号及文档仅供演示</span><a href="#top">返回顶部 ↑</a></footer>
+<script>
+const video = document.querySelector("video")
+const chapters = [...document.querySelectorAll("[data-at]")]
+chapters.forEach(button => button.addEventListener("click", () => {
+  video.currentTime = Number(button.dataset.at)
+  video.play().catch(() => video.focus())
+}))
+function markChapter() {
+  const current = chapters.filter(button => Number(button.dataset.at) <= video.currentTime).pop()
+  chapters.forEach(button => button.setAttribute("aria-current", String(button === current)))
+}
+video.addEventListener("timeupdate", markChapter)
+markChapter()
+</script>
 </body>
 </html>

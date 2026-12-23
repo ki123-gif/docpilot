@@ -4,8 +4,8 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATES = {".env.example", "deploy/stack.env.example"}
-PRIVATE = ("backend/storage/", "deploy/local/", "deploy/backups/")
-SUFFIXES = (".gguf", ".safetensors", ".pyc", ".dump", ".pem", ".key", ".private", ".pfx")
+PRIVATE = ("backend/storage/", "deploy/local/", "deploy/backups/", "docpilotdata/")
+SUFFIXES = (".gguf", ".gguf.part", ".safetensors", ".pyc", ".dump", ".pem", ".key", ".private", ".pfx")
 
 
 def git(*args):

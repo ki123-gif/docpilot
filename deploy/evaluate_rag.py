@@ -8,11 +8,11 @@ import json
 from pathlib import Path
 import subprocess
 
-from stack import scratch
+from stack import paths, scratch
 
 HERE = Path(__file__).resolve().parent
 QUALITY = HERE / "quality"
-OUTPUT = HERE / "local" / "quality"
+OUTPUT = paths.data_home() / "reports" / "quality"
 
 
 def make_pdf(pages):

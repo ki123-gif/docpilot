@@ -6,6 +6,8 @@ from typing import Literal
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.runtime_paths import dev_documents
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
@@ -26,7 +28,7 @@ class Settings(BaseSettings):
     sqlalchemy_echo: bool = False
     jwt_secret_key: SecretStr
     jwt_access_token_expire_minutes: int = 30
-    document_storage_dir: Path = PROJECT_ROOT / "backend" / "storage" / "documents"
+    document_storage_dir: Path = Field(default_factory=dev_documents)
 
     embedding_base_url: str = "http://127.0.0.1:18181/v1"
     embedding_model: str = "Qwen3-Embedding-0.6B"

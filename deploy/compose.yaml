@@ -31,7 +31,7 @@ x-model: &model
   networks: [inference]
   volumes:
     - type: bind
-      source: ${MODEL_DIR:-../backend/storage/models}
+      source: ${MODEL_DIR:-${DOCPILOT_HOME:-../backend/storage}/models}
       target: /models
       read_only: true
       bind:

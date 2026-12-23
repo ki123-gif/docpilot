@@ -4,7 +4,7 @@
 
 ![从浏览器到本地模型](architecture.svg)
 
-浏览器通过同源网关访问 FastAPI。Caddy 单独将 `/health` 和 `/health/db` 转发给 API。两个 llama.cpp 容器共用只读模型目录，各自提供向量或生成服务。PostgreSQL 保存业务数据和向量，文档原件存入独立卷。
+浏览器通过同源网关访问 FastAPI。Caddy 单独将 `/health` 和 `/health/db` 转发给 API。两个 llama.cpp 容器共用只读模型目录，各自提供向量或生成服务。PostgreSQL 保存业务数据和向量，文档原件存入独立卷。OCR 服务只处理 API 传来的待识别内容。启用 [DeepSeek](deepseek.md) 后，生成请求经 API 出站，向量与检索仍在本机。详见[目录与保管规则](storage.md)。
 
 ## 沿着一次提问看实现
 

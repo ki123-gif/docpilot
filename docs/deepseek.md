@@ -6,7 +6,7 @@
 
 1. 登录 [DeepSeek 开放平台](https://platform.deepseek.com/api_keys)，创建 API Key，确认有可用余额。模型和计费标准见 [DeepSeek 官方说明](https://api-docs.deepseek.com/zh-cn/quick_start/pricing)。
 2. 保持 Docker Desktop 运行。本机独立部署应已启动。如尚未部署或修改过代码，先按 [部署说明](../deploy/README.md) 构建并启动新版服务。
-3. 在资源管理器中双击 [DeepSeek.cmd](../deploy/DeepSeek.cmd)。看到提示后粘贴密钥，输入时不会显示字符，按回车确认。启动器会在临时容器内向 [模型列表接口](https://api-docs.deepseek.com/api/list-models/) 验证账号和模型。默认不发送问答请求。预检失败时保持原服务。
+3. 在仓库根目录的交互式 PowerShell 中执行 `python -B -X utf8 deploy/deepseek.py`。已有 `backend/.venv` 的用户也可双击 [DeepSeek.cmd](../deploy/DeepSeek.cmd)。看到提示后粘贴密钥，输入时不会显示字符，按回车确认。启动器会在临时容器内向 [模型列表接口](https://api-docs.deepseek.com/api/list-models/) 验证账号和模型。默认不发送问答请求。预检失败时保持原服务。
 4. 等待提示启用成功，打开 [Docker 聊天页](https://localhost:8448/chat)，已打开的页面请刷新。核验本地 CA 的方法见部署说明。进入有文档的知识库，在输入框下方确认显示 DeepSeek Flash 和云端处理提示。首次使用这个独立站点需注册账号。
 5. 可用 [示例 PDF](demo/borrowing-guide.pdf) 询问“试用期员工的借阅期限是多久？”，核对第 2 页的 28 天原文。实际提问会消耗 API 额度。
 
@@ -14,7 +14,7 @@
 
 ## 切换、验证与回退
 
-在项目根目录的 PowerShell 运行。一次只选一条命令。
+在项目根目录的 PowerShell 运行。一次只选一条命令。若未创建开发虚拟环境，把下列解释器路径换成 `python` 即可。Docker 版切换脚本只用 Python 标准库。
 
 ```powershell
 # 与双击相同，默认使用 deepseek-flash

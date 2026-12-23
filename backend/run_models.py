@@ -2,15 +2,14 @@
 
 import subprocess
 import time
-from pathlib import Path
+from app.runtime_paths import llama_server, model_dir
 
 
-STORAGE = Path(__file__).resolve().parent / "storage"
-SERVER = STORAGE / "llama-b13412" / "llama-server.exe"
+SERVER = llama_server()
 
 
 def start(model: str, port: int, *options: str) -> subprocess.Popen:
-    weights = STORAGE / "models" / f"{model}-Q8_0.gguf"
+    weights = model_dir() / f"{model}-Q8_0.gguf"
     if not weights.is_file():
         raise SystemExit(f"Missing model: {weights}")
     return subprocess.Popen(
