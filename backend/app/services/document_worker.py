@@ -56,7 +56,7 @@ class ActiveLease:
 
 
 def renew(db: Session, work: Work) -> bool:
-    if monotonic() - work.started >= RENEW_WINDOW:
+    if monotonic() >= work.started + RENEW_WINDOW:
         return False
     renewed = db.scalar(
         update(Document)

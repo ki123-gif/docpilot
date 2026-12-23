@@ -1,4 +1,6 @@
+from dataclasses import replace
 from datetime import timedelta
+import math
 
 from fastapi import HTTPException
 from sqlalchemy import func, select, update
@@ -118,7 +120,22 @@ def test_expired_lease_and_deleted_result(client, owner, connection, monkeypatch
     upload(client, path, h)
 
 
-def test_only_current_live_lease_can_renew(client, owner, connection, monkeypatch):
+def test_renewal_window_ends_at_deadline(client, owner, connection, monkeypatch):
+    path = library(client, owner[1])
+    upload(client, path, owner[1])
+    with Session(connection) as db:
+        # With this CI start time, subtracting it from the deadline rounds below 90 s.
+        work = replace(jobs.claim(db), started=92.711209797)
+        deadline = work.started + jobs.RENEW_WINDOW
+        monkeypatch.setattr(jobs, "monotonic", lambda: math.nextafter(deadline, -math.inf))
+        assert jobs.renew(db, work)
+        monkeypatch.setattr(jobs, "monotonic", lambda: deadline)
+        assert not jobs.renew(db, work)
+        monkeypatch.setattr(jobs, "monotonic", lambda: math.nextafter(deadline, math.inf))
+        assert not jobs.renew(db, work)
+
+
+def test_only_current_live_lease_can_renew(client, owner, connection):
     path = library(client, owner[1])
     upload(client, path, owner[1])
     with Session(connection) as db:
@@ -129,9 +146,6 @@ def test_only_current_live_lease_can_renew(client, owner, connection, monkeypatc
         assert jobs.renew(db, work)
         after = db.execute(select(Document.task_due, Document.updated_at)).one()
         assert after.task_due > before.task_due and after.updated_at == before.updated_at
-        with monkeypatch.context() as clock:
-            clock.setattr(jobs, "monotonic", lambda: work.started + jobs.RENEW_WINDOW)
-            assert not jobs.renew(db, work)
         db.commit()
         expire(connection)
         assert not jobs.renew(db, work)
